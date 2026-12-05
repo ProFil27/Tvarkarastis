@@ -44,7 +44,25 @@
                 {{ 'Prijungti iš naujo' if report.status.name == 'CONNECTED' else 'Prijungti Google Calendar' }}
             </button>
         </form>
+        {% if report.status.name != 'NOT_CONNECTED' and not confirm_disconnect %}
+            <div style="margin-top:14px">
+                <a class="btn s" href="{{ url_for('calendar.view', confirm='disconnect') }}">Atjungti Google Calendar</a>
+            </div>
+        {% endif %}
     </div>
+
+    {% if confirm_disconnect %}
+        <form method="post" action="{{ url_for('calendar.disconnect') }}" class="card danger">
+            <h2>Atjungti Google Calendar?</h2>
+            <div class="sub" style="margin:6px 0 10px">Prieigos žetonai bus pašalinti. Pasirinkite, ką daryti su sistemos sukurtais įvykiais jūsų kalendoriuje (svetimi įvykiai neliečiami).</div>
+            <label class="choice"><input type="radio" name="events" value="keep" checked>Palikti kalendoriaus įvykius</label>
+            <label class="choice" style="margin-bottom:14px"><input type="radio" name="events" value="remove">Pašalinti sistemos sukurtus įvykius ({{ linked_events }})</label>
+            <div style="display:flex;gap:10px">
+                <button type="submit" class="btn d solid">Atjungti</button>
+                <a class="btn s" href="{{ url_for('calendar.view') }}">Atšaukti</a>
+            </div>
+        </form>
+    {% endif %}
 
     <div class="card">
         <div class="row">

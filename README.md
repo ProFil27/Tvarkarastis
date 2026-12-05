@@ -22,7 +22,7 @@ app/
   web/              Flask: auth/, schedule/, study_events/, work_shifts/, week/, reminders/, calendar/ (routes),
                     templates/, static/
   container.py      composition root - čia surišami servisai su adapteriais
-db/                 schema.sql, seed.sql, migrations/ (esamoms duomenų bazėms: 002_... - 010_...)
+db/                 schema.sql, seed.sql, migrations/ (esamoms duomenų bazėms: 002_... - 013_...)
 tests/              pytest; servisai testuojami su in-memory fake'ais (tests/fakes.py)
 docs/               komandos užduočių paskirstymas
 ```
@@ -43,6 +43,9 @@ Specifikacijos komponentai (Coad-Yourdon) -> kodas:
 | KVK (konfliktai) | `application/conflict_service.py`, `domain/overlap.py` |
 | AA (atpažinimo DI agentas) | `infrastructure/ai/gemini_schedule_recognizer.py` |
 | AN (analizės DI agentas) | `infrastructure/ai/gemini_conflict_analyzer.py` |
+| Laisvo laiko blokai | `domain/free_time.py`, `domain/week_plan.py`, `application/week_view_service.py` |
+| Rekomendacijos (US-17..US-19) | `application/recommendation_service.py`, `infrastructure/ai/gemini_recommender.py`, `web/recommendations/` |
+| Paskyros ir duomenų trynimas (US-16) | `application/account_service.py`, `web/account/` |
 | DPK + DB (duomenų prieiga) | `infrastructure/database.py`, `infrastructure/persistence/` |
 
 Sistema veikia lokaliai: naršyklė + Python (Flask) + PostgreSQL vienu kompiuteriu.
@@ -63,6 +66,24 @@ Internetu pasiekiamas pasirinkto tiekėjo API (Google Gemini arba Anthropic Clau
   pasikartojantis įvykis (`RRULE` + `EXDATE` praleistoms savaitėms). Po pakeitimų Google atnaujinamas fone.
 - Darbo pamaina turi konkrečią **datą** (YYYY-MM-DD), todėl eksportuojama kaip pavienis įvykis.
 - Laiko laukai - tekstiniai (`930` -> `09:30`, rodyklės keičia laiką), be naršyklės laikrodžio.
+
+### 3 sprinto naujienos
+
+- **Laisvo laiko blokai** savaitės vaizde (stulpelis „Laisvas laikas“): tarpai tarp `DAY_START` ir `DAY_END`, ne trumpesni
+  nei `FREE_TIME_MIN_MINUTES` (nustatomi `config.ini` / `.env`, numatyta 08:00, 22:00, 60).
+- **Rekomendacijos** (langas „Rekomendacijos“): DI siūlo tris pakeitimų rūšis ir tik jas: (1) **šiek tiek pakeisti darbo
+  pamainos pradžią** (iki 120 min., pamainos niekada nešalinamos ir netrumpinamos), (2) **praleisti neprivalomą paskaitą**,
+  (3) **pakeisti pogrupį** (tas pats dalykas ir tipas, kitas „Pogrupis“, nesusikertantis su kitomis paskaitomis).
+  Sistema pati perskaičiuoja efektą ir atmeta netinkamus pasiūlymus (pamainos šalinimas, privalomos paskaitos šalinimas,
+  per didelis pamainos poslinkis, naujas konfliktas, nėra naudos), rodo palyginimą „prieš / po“.
+  Pasiūlymas keičia duomenis tik jį priėmus; atmetant galima palikti pastabas, kurios siunčiamos kitam prašymui.
+  Prieš pirmą siuntimą DI naudotojas sutinka, kad bus siunčiami tik pasirinktos savaitės duomenys (N-54); 3 bandymai (N-52).
+- **Pogrupiai**: atpažinimo DI nuskaito stulpelį „Pogrupis“ (0 = visas srautas). Kiekvienam dalykui ir tipui numatytai
+  lankomas mažiausią numerį turintis pogrupis, kiti lieka kaip alternatyvos (nerodomi savaitės vaizde, nesinchronizuojami
+  su Google). Peržiūros ir paskaitų languose pogrupį ir „Lankau“ žymą galima keisti. Esamai DB: `db/migrations/013_subgroups.sql`.
+- **Google Calendar atjungimas**: palikti arba pašalinti sistemos sukurtus įvykius; žetonai lokaliai pašalinami visada (N-53).
+- **Paskyros ištrynimas**: vienu veiksmu išvaloma visa naudotojo informacija (`ON DELETE CASCADE`) ir, jei pasirinkta,
+  Google Calendar įvykiai. Esamai DB: `db/migrations/012_recommendations.sql`.
 
 ## Paleidimas (Docker + Task) - rekomenduojama
 

@@ -241,3 +241,43 @@ def test_requests_are_paced_so_that_bursts_stay_below_googles_rate_limit(monkeyp
         client.create_event(TOKENS, {})
 
     assert sleeps == [0.25, 0.5]  # the first starts at once, the others wait their turn
+
+
+# ----------------------------------------------------------------------------- revoking the access (F-34)
+
+class FakeResponse:
+    def __init__(self, status_code):
+        self.status_code = status_code
+
+
+def test_revoking_posts_the_refresh_token_to_google(monkeypatch):
+    sent = {}
+
+    def fake_post(url, data, timeout):
+        sent.update(url=url, data=data, timeout=timeout)
+        return FakeResponse(200)
+
+    monkeypatch.setattr(gkk.requests, "post", fake_post)
+    make_client().revoke(CalendarTokens("access", "refresh", None))
+
+    assert sent["url"] == gkk.REVOKE_URI and sent["data"] == {"token": "refresh"} and sent["timeout"] == 10
+
+
+def test_revoking_falls_back_to_the_access_token_and_treats_an_unknown_token_as_revoked(monkeypatch):
+    sent = []
+    monkeypatch.setattr(gkk.requests, "post", lambda url, data, timeout: sent.append(data) or FakeResponse(400))
+    make_client().revoke(CalendarTokens("access", None, None))  # HTTP 400: already revoked, not an error
+    assert sent == [{"token": "access"}]
+
+
+@pytest.mark.parametrize("failure", [FakeResponse(503), FakeResponse(429), requests.ConnectionError("down")])
+def test_revoking_reports_an_unreachable_google(monkeypatch, failure):
+    def fake_post(url, data, timeout):
+        if isinstance(failure, Exception):
+            raise failure
+        return failure
+
+    monkeypatch.setattr(gkk.requests, "post", fake_post)
+    with pytest.raises(CalendarError) as exc:
+        make_client().revoke(CalendarTokens("access", "refresh", None))
+    assert exc.value.code == CalendarError.UNAVAILABLE

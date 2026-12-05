@@ -70,6 +70,19 @@ class NotificationType(Enum):
 class AiRequestType(Enum):
     RECOGNITION = "ATPAZINIMAS"
     ANALYSIS = "ANALIZE"
+    RECOMMENDATION = "REKOMENDACIJA"  # sprint 3: AI agent 2 proposes schedule changes
+
+
+class RecommendationType(Enum):
+    MOVE = "PERKELTI"  # move a study event or work shift to another start time on the same day
+    REMOVE = "ISIMTI"  # skip a class that is not mandatory
+    SWITCH_GROUP = "KEISTI_GRUPE"  # attend the same class in another subgroup
+
+
+class RecommendationStatus(Enum):
+    PROPOSED = "PASIULYTA"
+    ACCEPTED = "PRIIMTA"
+    REJECTED = "ATMESTA"
 
 
 @dataclass(frozen=True)
@@ -106,6 +119,8 @@ class StudyEvent:
     valid_to: date | None = None
     week_pattern: WeekPattern = WeekPattern.EVERY_WEEK
     updated_at: datetime | None = None  # last manual change (used by the calendar sync)
+    subgroup: int = 0  # the "Pogrupis" column of the timetable (0 = the whole stream)
+    is_active: bool = True  # False: a class of another subgroup, kept only as an alternative (group switch)
 
 
 @dataclass(frozen=True)
@@ -248,3 +263,28 @@ class SyncOperation:
     deleted_count: int = 0
     error_code: str | None = None
     error_message: str | None = None
+
+
+@dataclass(frozen=True)
+class Recommendation:
+    """A change of the schedule proposed by AI agent 2 (F-38). It changes nothing until the user accepts it (N-24).
+
+    Exactly one of `study_event_id` and `work_shift_id` is set (a work shift is only ever moved).
+    `week_start` is the Monday of the week the proposal was made for; `free_time_change` and `conflict_change`
+    were recomputed by the system for that week.
+    """
+
+    id: int | None
+    user_id: int
+    week_start: date
+    recommendation_type: RecommendationType
+    study_event_id: int | None
+    work_shift_id: int | None
+    new_start_time: time | None  # only for MOVE
+    free_time_change: int  # minutes of free time gained (negative = lost)
+    conflict_change: int  # change of the number of conflicts (negative = fewer conflicts)
+    status: RecommendationStatus = RecommendationStatus.PROPOSED
+    notes: str | None = None  # the user's notes from rejecting it
+    explanation: str | None = None  # AI's short reason
+    created_at: datetime | None = None
+    switch_to_event_id: int | None = None  # only for SWITCH_GROUP: the same class in another subgroup

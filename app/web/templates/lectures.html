@@ -64,7 +64,14 @@
             </div>
         </div>
         <div class="lecture-actions">
-            <label class="check"><input class="chk-input" type="checkbox" name="is_mandatory" {% if form.is_mandatory %}checked{% endif %}> Privaloma</label>
+            <div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap">
+                <label class="check"><input class="chk-input" type="checkbox" name="is_mandatory" {% if form.is_mandatory %}checked{% endif %}> Privaloma</label>
+                <label class="check"><input class="chk-input" type="checkbox" name="is_active" {% if form.is_active %}checked{% endif %}> Lankau šį pogrupį</label>
+                <label class="check">Pogrupis
+                    <input class="in {{ 'invalid' if errors.get('subgroup') }}" type="text" name="subgroup" value="{{ form.subgroup }}" size="2" maxlength="1" style="width:56px">
+                </label>
+                {% if errors.get('subgroup') %}<div class="field-error">{{ errors['subgroup'] }}</div>{% endif %}
+            </div>
             <div style="display:flex;gap:12px">
                 {% if editing_id %}<a class="btn s" href="{{ url_for('lectures.list_events') }}">Atšaukti</a>{% endif %}
                 <button type="submit" class="btn p">{{ 'Išsaugoti' if editing_id else '+ Pridėti paskaitą' }}</button>
@@ -80,7 +87,7 @@
         {% if events %}
             <div class="tw">
                 <table>
-                    <tr><th>Dalykas</th><th>Tipas</th><th>Diena</th><th>Savaitė</th><th>Laikas</th><th>Auditorija</th><th></th></tr>
+                    <tr><th>Dalykas</th><th>Tipas</th><th>Diena</th><th>Savaitė</th><th>Laikas</th><th>Auditorija</th><th>Pogrupis</th><th></th></tr>
                     {% for event in events %}
                         <tr class="{{ 'row-editing' if event.id == editing_id }}">
                             <td><b>{{ event.subject_name }}</b>{% if not event.is_mandatory %} <span class="hint">(neprivaloma)</span>{% endif %}</td>
@@ -89,6 +96,7 @@
                             <td>{{ event.week_pattern|week_pattern_label|capitalize }}</td>
                             <td>{{ event.start_time.strftime('%H:%M') }}–{{ event.end_time.strftime('%H:%M') }}</td>
                             <td>{{ event.room or '—' }}</td>
+                            <td>{{ event.subgroup or '—' }}{% if not event.is_active %} <span class="hint">(nelankau)</span>{% endif %}</td>
                             <td style="text-align:right;white-space:nowrap">
                                 <a class="btn s btn-sm" href="{{ url_for('lectures.edit_event', event_id=event.id) }}">Keisti</a>
                                 <a class="btn d" href="{{ url_for('lectures.confirm_remove', event_id=event.id) }}">Šalinti</a>

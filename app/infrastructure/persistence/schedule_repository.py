@@ -7,8 +7,8 @@ from app.infrastructure.database import Database
 
 _EVENT_QUERY = """
     SELECT se.id, se.event_type, se.day_of_week, se.start_time, se.end_time,
-           se.room, se.is_mandatory, se.week_pattern, se.updated_at, sub.name AS subject_name,
-           sc.valid_from, sc.valid_to
+           se.room, se.is_mandatory, se.week_pattern, se.subgroup, se.is_active, se.updated_at,
+           sub.name AS subject_name, sc.valid_from, sc.valid_to
     FROM study_events se
     JOIN subjects sub ON sub.id = se.subject_id
     JOIN schedules sc ON sc.id = se.schedule_id
@@ -30,6 +30,8 @@ def _to_event(r) -> StudyEvent:
         valid_to=r["valid_to"],
         week_pattern=WeekPattern(r["week_pattern"]),
         updated_at=r["updated_at"],
+        subgroup=r["subgroup"],
+        is_active=r["is_active"],
     )
 
 
@@ -44,6 +46,8 @@ def _event_values(schedule_id: int, subject_id: int, event: StudyEvent) -> tuple
         event.room,
         event.is_mandatory,
         event.week_pattern.value,
+        event.subgroup,
+        event.is_active,
     )
 
 
@@ -106,18 +110,24 @@ class PostgresScheduleRepository:
                 """
                 INSERT INTO study_events
                     (schedule_id, subject_id, event_type, day_of_week, start_time, end_time, room, is_mandatory,
-                     week_pattern)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                     week_pattern, subgroup, is_active)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 _event_values(schedule_id, subject_ids[event.subject_name], event),
             )
         return schedule_id
 
     def list_study_events(
-        self, user_id: int, week_start: date | None = None, week_end: date | None = None
+        self,
+        user_id: int,
+        week_start: date | None = None,
+        week_end: date | None = None,
+        include_inactive: bool = False,
     ) -> list[StudyEvent]:
         query = _EVENT_QUERY
         params: list = [user_id]
+        if not include_inactive:
+            query += " AND se.is_active"
         if week_start is not None and week_end is not None:
             query += " AND sc.valid_from <= %s AND sc.valid_to >= %s"
             params += [week_end, week_start]
@@ -126,6 +136,18 @@ class PostgresScheduleRepository:
         with self._db.cursor() as cur:
             cur.execute(query, params)
             return [_to_event(r) for r in cur.fetchall()]
+
+    def set_event_active(self, user_id: int, event_id: int, active: bool) -> bool:
+        """Start or stop attending a class (a group switch); the change time is set like for any other change."""
+        with self._db.cursor(commit=True) as cur:
+            cur.execute(
+                """
+                UPDATE study_events se SET is_active = %s, updated_at = now() FROM schedules sc
+                WHERE se.id = %s AND se.schedule_id = sc.id AND sc.user_id = %s
+                """,
+                (active, event_id, user_id),
+            )
+            return cur.rowcount == 1
 
     def last_schedule_date(self, user_id: int) -> date | None:
         with self._db.cursor() as cur:
@@ -157,8 +179,8 @@ class PostgresScheduleRepository:
                 """
                 INSERT INTO study_events
                     (schedule_id, subject_id, event_type, day_of_week, start_time, end_time, room, is_mandatory,
-                     week_pattern)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id
+                     week_pattern, subgroup, is_active)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id
                 """,
                 _event_values(schedule_id, subject_id, event),
             )
@@ -182,11 +204,12 @@ class PostgresScheduleRepository:
             cur.execute(
                 """
                 UPDATE study_events SET subject_id = %s, event_type = %s, day_of_week = %s, start_time = %s,
-                    end_time = %s, room = %s, is_mandatory = %s, week_pattern = %s, updated_at = now()
+                    end_time = %s, room = %s, is_mandatory = %s, week_pattern = %s, subgroup = %s, is_active = %s,
+                    updated_at = now()
                 WHERE id = %s
                 """,
                 (subject_id, event.event_type.value, event.weekday.value, event.start_time, event.end_time,
-                 event.room, event.is_mandatory, event.week_pattern.value, event_id),
+                 event.room, event.is_mandatory, event.week_pattern.value, event.subgroup, event.is_active, event_id),
             )
             self._drop_unused_subject(cur, current["subject_id"])
         return self.get_event(user_id, event_id)

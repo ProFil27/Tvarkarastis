@@ -152,3 +152,27 @@ table.review td:last-child{text-align:center}
 .series-form{grid-template-columns:2fr 1fr 1fr 1.4fr}
 .chip.n{background:#EFF1F6;color:var(--mut)}
 a.chip{text-decoration:none}
+
+/* ---- Sprint 3: free time blocks, recommendations, disconnecting, deleting the account ---- */
+.free{background:var(--ok-l);color:var(--ok)}
+.chip.changed{background:var(--warn-l);color:var(--warn)}
+.chip.was{background:var(--bad-l);color:var(--bad)}
+.reco-head{display:flex;justify-content:space-between;gap:16px}
+.reco-stats{display:flex;gap:14px;margin:14px 0}
+.reco-stats .card{margin:0;padding:12px 16px}
+.reco-stats b{display:block;font-size:20px}
+.reco-notes{width:100%;min-height:64px;border:1px solid #D5DAE6;border-radius:9px;padding:10px 12px;font:inherit;color:var(--ink);background:#fff;resize:vertical}
+.reco-notes:focus{outline:0;border-color:var(--pri);box-shadow:0 0 0 4px rgba(79,70,229,.12)}
+.reco-actions{display:flex;gap:10px;margin-top:12px;align-items:center}
+.reco-cols{display:flex;gap:16px;margin-top:12px}
+.reco-cols>div{flex:1}
+.reco-cols table td{padding:10px 12px}
+.reco-totals{display:flex;gap:10px;margin-top:10px;flex-wrap:wrap}
+.consent.inline{margin:0 0 16px;padding:10px 14px;font-size:14px}
+.choice{display:block;margin-bottom:8px;font-weight:500}
+.choice input{accent-color:var(--pri);margin-right:8px}
+.card.danger{border-color:#F3B4B4}
+.card.danger h2{color:var(--bad)}
+.btn.d.solid{background:var(--bad);border-color:var(--bad);color:#fff;padding:11px 20px;font-size:15px}
+.overlay{position:fixed;inset:64px 0 0 0;background:rgba(26,29,51,.35);display:flex;justify-content:center;align-items:flex-start;padding-top:50px;z-index:40}
+.overlay .card{width:600px;max-width:92vw;box-shadow:0 10px 30px rgba(0,0,0,.2)}

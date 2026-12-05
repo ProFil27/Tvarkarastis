@@ -10,6 +10,10 @@ _OAUTH_STATE = "calendar_oauth_state"
 _OAUTH_VERIFIER = "calendar_oauth_verifier"
 
 
+def report_connected(user_id: int) -> bool:
+    return services().calendar.status(user_id).status.name != "NOT_CONNECTED"
+
+
 @calendar_bp.route("/", methods=["GET"])
 @login_required
 def view():
@@ -20,6 +24,8 @@ def view():
         available=services().calendar.is_available(),
         reminders_enabled=services().reminders.is_enabled(user_id) if services().reminders else True,
         operation_labels=messages.OPERATION_LABELS,
+        confirm_disconnect=request.args.get("confirm") == "disconnect" and report_connected(user_id),
+        linked_events=services().calendar.linked_event_count(user_id),
         error_text=messages.calendar_error,
     )
 
@@ -96,4 +102,21 @@ def toggle_reminders():
         services().reminders.enable(current_user_id())
     else:
         services().reminders.disable(current_user_id())
+    return redirect(url_for("calendar.view"))
+
+
+@calendar_bp.route("/disconnect", methods=["POST"])
+@login_required
+def disconnect():
+    """Disconnect the Google Calendar account; the user chose to keep or remove the events the system created (F-34)."""
+    try:
+        result = services().calendar.disconnect(current_user_id(), request.form.get("events") == "remove")
+    except CalendarError as exc:
+        flash(messages.calendar_error(exc.code), "error")
+    else:
+        removed = f" Pašalinta įvykių: {result.removed_events}." if result.removed_events else ""
+        flash("Google Calendar atjungtas." + removed, "success")
+        if result.warning or result.failed_events:
+            reason = messages.calendar_error(result.warning or "UNAVAILABLE")
+            flash(reason + " Prieigos žetonai lokaliai pašalinti.", "error")
     return redirect(url_for("calendar.view"))

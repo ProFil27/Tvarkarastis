@@ -37,7 +37,7 @@
         <div class="tw">
             <table class="review">
                 <tr>
-                    <th>Dalykas</th><th>Tipas</th><th>Diena</th><th>Savaitė</th><th>Pradžia</th><th>Pabaiga</th><th>Auditorija</th><th>Privalomas</th>
+                    <th>Dalykas</th><th>Tipas</th><th>Diena</th><th>Savaitė</th><th>Pradžia</th><th>Pabaiga</th><th>Auditorija</th><th>Pogrupis</th><th>Privalomas</th><th>Lankau</th>
                 </tr>
                 {% for entry in entries %}
                     {% set row_errors = errors[loop.index0] %}
@@ -83,7 +83,14 @@
                             <input class="cell" type="text" name="room_{{ loop.index0 }}" value="{{ entry.room or '' }}">
                         </td>
                         <td>
+                            <input class="cell {{ 'invalid' if row_errors.get('subgroup') }}" type="text" name="subgroup_{{ loop.index0 }}" value="{{ entry.subgroup }}" size="2" maxlength="1">
+                            {% if row_errors.get('subgroup') %}<div class="field-error">{{ row_errors['subgroup'] }}</div>{% endif %}
+                        </td>
+                        <td>
                             <input class="chk-input" type="checkbox" name="is_mandatory_{{ loop.index0 }}" {% if entry.is_mandatory %}checked{% endif %}>
+                        </td>
+                        <td>
+                            <input class="chk-input" type="checkbox" name="is_active_{{ loop.index0 }}" {% if entry.is_active %}checked{% endif %}>
                         </td>
                     </tr>
                 {% endfor %}

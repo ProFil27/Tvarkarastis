@@ -74,7 +74,7 @@ def test_full_flow_upload_review_confirm_and_conflict_in_week_view(client):
 
     row = {
         "row_count": "1", "subject_0": "Programavimas", "event_type_0": "PASKAITA", "day_of_week_0": "PIRMADIENIS",
-        "start_time_0": "09:00", "end_time_0": "10:30", "room_0": "A1", "is_mandatory_0": "on",
+        "start_time_0": "09:00", "end_time_0": "10:30", "room_0": "A1", "is_mandatory_0": "on", "is_active_0": "on",
     }
     invalid = client.post("/schedule/review", data={**row, "end_time_0": "08:00", "action": "confirm"})
     assert "vėlesnis už pradžios laiką" in invalid.get_data(as_text=True)

@@ -20,3 +20,10 @@ class PostgresUserRepository:
             cur.execute("SELECT id, name, email, password_hash, ai_consent FROM users WHERE email = %s", (email,))
             row = cur.fetchone()
         return User(**row) if row else None
+
+    def delete(self, user_id: int) -> bool:
+        """One DELETE: every table that refers to the user is declared ON DELETE CASCADE (db/schema.sql), so the
+        database removes all of the user's data in the same transaction or none of it (F-35, N-53)."""
+        with self._db.cursor(commit=True) as cur:
+            cur.execute("DELETE FROM users WHERE id = %s", (user_id,))
+            return cur.rowcount > 0

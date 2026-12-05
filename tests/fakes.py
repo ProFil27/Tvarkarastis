@@ -3,8 +3,13 @@
 from dataclasses import replace
 from datetime import date, datetime, time
 
-from app.application.errors import AnalysisFailed, CalendarError, RecognitionFailed
-from app.application.ports import AnalysisResult, AuthorizationRequest, RecognitionResult
+from app.application.errors import AnalysisFailed, CalendarError, RecognitionFailed, RecommendationFailed
+from app.application.ports import (
+    AnalysisResult,
+    AuthorizationRequest,
+    RecognitionResult,
+    RecommendationResult,
+)
 from app.domain.entities import (
     CalendarAccount,
     CalendarAccountStatus,
@@ -15,6 +20,8 @@ from app.domain.entities import (
     NotificationType,
     PdfDocument,
     PdfStatus,
+    Recommendation,
+    RecommendationStatus,
     ReminderSetting,
     StudyEvent,
     ShiftSeries,
@@ -49,6 +56,13 @@ class FakeUserRepository:
     def get_by_email(self, email):
         return self.users.get(email)
 
+    def delete(self, user_id):
+        self.deleted = getattr(self, "deleted", [])
+        before = len(self.users)
+        self.users = {email: u for email, u in self.users.items() if u.id != user_id}
+        self.deleted.append(user_id)
+        return len(self.users) != before
+
 
 class FakePdfDocumentRepository:
     def __init__(self):
@@ -80,8 +94,16 @@ class FakeScheduleRepository:
         self.saved_schedules.append({"user_id": user_id, "valid_from": valid_from, "valid_to": valid_to})
         return len(self.saved_schedules)
 
-    def list_study_events(self, user_id, week_start=None, week_end=None):
-        return list(self.events.get(user_id, []))
+    def list_study_events(self, user_id, week_start=None, week_end=None, include_inactive=False):
+        return [e for e in self.events.get(user_id, []) if include_inactive or e.is_active]
+
+    def set_event_active(self, user_id, event_id, active):
+        old = self.get_event(user_id, event_id)
+        if old is None:
+            return False
+        self.events[user_id] = [replace(e, is_active=active, updated_at=datetime.now()) if e.id == event_id else e
+                                for e in self.events[user_id]]
+        return True
 
     def count_events(self, user_id):
         return len(self.events.get(user_id, []))
@@ -380,6 +402,9 @@ class FakeCalendarAccountRepository:
     def set_status(self, user_id, status):
         self.accounts[user_id] = replace(self.accounts[user_id], status=status)
 
+    def clear(self, user_id):
+        self.accounts[user_id] = CalendarAccount(user_id, CalendarAccountStatus.NOT_CONNECTED)
+
 
 class FakeCalendarProvider:
     """Records what the sync does; `errors` maps a method name to the CalendarError it should raise."""
@@ -435,6 +460,10 @@ class FakeCalendarProvider:
         self._maybe_fail("delete_event")
         self.events.pop(google_event_id, None)
 
+    def revoke(self, tokens):
+        self.calls.append(("revoke", tokens.refresh_token))
+        self._maybe_fail("revoke")
+
     def calls_named(self, name):
         return [call for call in self.calls if call[0] == name]
 
@@ -464,6 +493,9 @@ class FakeCalendarEventRepository:
 
     def remove_link(self, link_id):
         del self.links[link_id]
+
+    def remove_all(self, user_id):
+        self.links = {i: link for i, link in self.links.items() if link.user_id != user_id}
 
     def unlink_study_event(self, event_id):
         for link in list(self.links.values()):
@@ -511,3 +543,49 @@ class FakeSyncOperationRepository:
     def has_export(self, user_id):
         return any(o.user_id == user_id and o.operation_type == SyncOperationType.EXPORT
                    and o.status == SyncStatus.SUCCESS for o in self.operations)
+
+
+class FakeRecommendationRepository:
+    def __init__(self):
+        self.items: dict[int, Recommendation] = {}
+        self._next_id = 1
+
+    def add(self, recommendation):
+        stored = replace(recommendation, id=self._next_id, created_at=datetime.now())
+        self.items[stored.id] = stored
+        self._next_id += 1
+        return stored
+
+    def get(self, user_id, recommendation_id):
+        item = self.items.get(recommendation_id)
+        return item if item is not None and item.user_id == user_id else None
+
+    def list_for_week(self, user_id, week_start):
+        return [r for r in self.items.values() if r.user_id == user_id and r.week_start == week_start]
+
+    def set_status(self, user_id, recommendation_id, status, notes=None):
+        item = self.get(user_id, recommendation_id)
+        if item is not None:
+            self.items[recommendation_id] = replace(item, status=status, notes=notes or item.notes)
+
+    def with_status(self, status: RecommendationStatus):
+        return [r for r in self.items.values() if r.status == status]
+
+
+class FakeRecommender:
+    """Answers with the proposals it was given (they can include invalid ones, to test the checks).
+
+    `answers` is a list of proposal lists, used one per request; the last one repeats. Every request is recorded.
+    """
+
+    def __init__(self, *answers, fail=False):
+        self.answers = list(answers) or [[]]
+        self.fail = fail
+        self.requests = []
+
+    def recommend(self, request):
+        self.requests.append(request)
+        if self.fail:
+            raise RecommendationFailed("Failed", 3)
+        index = min(len(self.requests) - 1, len(self.answers) - 1)
+        return RecommendationResult(list(self.answers[index]), 1)

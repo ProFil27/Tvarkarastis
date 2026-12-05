@@ -100,6 +100,8 @@ def _rows_from_form() -> list[ReviewRow]:
             room=request.form.get(f"room_{i}", ""),
             is_mandatory=request.form.get(f"is_mandatory_{i}") == "on",
             week_pattern=request.form.get(f"week_pattern_{i}", WeekPattern.EVERY_WEEK.value),
+            subgroup=request.form.get(f"subgroup_{i}", "0"),
+            is_active=request.form.get(f"is_active_{i}") == "on",
         )
         for i in range(int(request.form.get("row_count", 0)))
     ]
