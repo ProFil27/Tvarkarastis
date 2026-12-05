@@ -46,6 +46,8 @@ def _form_row() -> ReviewRow:
         room=request.form.get("room", ""),
         is_mandatory=request.form.get("is_mandatory") == "on",
         week_pattern=request.form.get("week_pattern", WeekPattern.EVERY_WEEK.value),
+        subgroup=request.form.get("subgroup", "0"),
+        is_active=request.form.get("is_active") == "on",
     )
 
 

@@ -1,11 +1,13 @@
 """Recognition agent (AI agent 1): timetable PDF -> structured study events (F-04, AA-1..AA-4)."""
 
+from dataclasses import replace
 from datetime import date
 
 from app.application.errors import RecognitionFailed
 from app.application.ports import RecognitionResult
 from app.application.validation import TIME_FORMAT, parse_date, parse_time
 from app.domain.entities import StudyEvent, StudyEventType, WeekPattern
+from app.domain.rules import MAX_SUBGROUP
 from app.domain.weekday import Weekday
 from app.infrastructure.ai.gemini_client import JsonClient, RetriesExhausted, call_with_retries
 
@@ -24,10 +26,12 @@ laboratory session with exactly these fields:
   "is_mandatory": true or false
   "week": the value of the "Savaitė" column: 1 if the session takes place only on week 1,
           2 if only on week 2, null if the column is empty or 0 (every week)
+  "subgroup": the value of the "Pogrupis" column as an integer (0 if the column is empty or 0, i.e. the
+              session is for the whole stream)
 
 Rules:
   - The period is written in the weekday headings (e.g. "Pirmadienis 2026-09-01 -- 2026-12-20").
-  - Ignore the "Pogrupis" (subgroup) column.
+  - A subject may be taught to several subgroups at different times: return every row with its own "subgroup".
   - Map the Lithuanian type: "Paskaitos" -> "PASKAITA", "Pratybos" -> "PRATYBOS",
     "Laboratoriniai darbai" -> "LABORATORINIS_DARBAS".
   - Weekday headings map to the codes above (Pirmadienis -> PIRMADIENIS, ...,
@@ -40,7 +44,7 @@ Rules:
 
 Example: {"valid_from": "2026-09-01", "valid_to": "2026-12-20", "events": [{"subject": "Programming",
 "event_type": "PASKAITA", "day_of_week": "PIRMADIENIS", "start_time": "09:00", "end_time": "10:30",
-"room": "SRK-I", "is_mandatory": true, "week": null}]}
+"room": "SRK-I", "is_mandatory": true, "week": null, "subgroup": 0}]}
 """
 
 
@@ -82,6 +86,30 @@ def parse_week_pattern(value) -> WeekPattern:
     raise ValueError(f"Invalid 'week': {value!r}.")
 
 
+def parse_subgroup(value) -> int:
+    """The "Pogrupis" column: empty / 0 = the whole stream, otherwise the subgroup number."""
+    if value in (None, ""):
+        return 0
+    if isinstance(value, bool) or not str(value).strip().isdigit() or int(value) > MAX_SUBGROUP:
+        raise ValueError(f"Invalid 'subgroup': {value!r}.")
+    return int(value)
+
+
+def _attend_lowest_subgroup(events: list[StudyEvent]) -> list[StudyEvent]:
+    """The student attends one subgroup per subject and type: the lowest number; the others stay as alternatives."""
+    lowest: dict[tuple[str, StudyEventType], int] = {}
+    for event in events:
+        if event.subgroup:
+            key = (event.subject_name, event.event_type)
+            lowest[key] = min(lowest.get(key, event.subgroup), event.subgroup)
+    return [
+        replace(event, is_active=False)
+        if event.subgroup and event.subgroup != lowest[(event.subject_name, event.event_type)]
+        else event
+        for event in events
+    ]
+
+
 def parse_events(data) -> list[StudyEvent]:
     """Validate the agent's response structure (AA-4); raises ValueError if it is wrong."""
     if isinstance(data, dict):
@@ -121,9 +149,10 @@ def parse_events(data) -> list[StudyEvent]:
                 room=entry.get("room"),
                 is_mandatory=bool(entry.get("is_mandatory", True)),
                 week_pattern=parse_week_pattern(entry.get("week")),
+                subgroup=parse_subgroup(entry.get("subgroup")),
             )
         )
-    return events
+    return _attend_lowest_subgroup(events)
 
 
 # Backwards-compatible import name; the adapter is shared by both AI providers.

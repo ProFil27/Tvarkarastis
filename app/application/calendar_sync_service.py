@@ -78,6 +78,15 @@ class CalendarStatusReport:
     syncing: bool = False  # an update after a change is running in the background
 
 
+@dataclass(frozen=True)
+class DisconnectResult:
+    """What happened when the account was disconnected (F-34)."""
+
+    removed_events: int = 0  # Google events deleted (only when the user chose to remove them)
+    failed_events: int = 0  # Google events that could not be deleted
+    warning: str | None = None  # CalendarError code if Google could not be reached; the tokens were removed anyway
+
+
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
@@ -428,6 +437,52 @@ class CalendarSyncService:
                 raise
         self._refresh(run)  # raises AUTH_EXPIRED if the refresh token no longer works
         return action(run.tokens)
+
+    # ------------------------------------------------------------------ disconnecting (F-34, US-15)
+
+    def linked_event_count(self, user_id: int) -> int:
+        """How many Google events the system created for the user (shown before they choose to remove them)."""
+        return len(self._links.list_links(user_id))
+
+    def disconnect(self, user_id: int, remove_events: bool) -> DisconnectResult:
+        """Disconnect the Google Calendar account: optionally delete the events the system created (only those with
+        a stored link, N-21), cancel Google's access and remove the stored tokens and links.
+
+        The local tokens are removed even when Google cannot be reached (N-53); `warning` then holds the reason.
+        Raises CalendarError(NOT_CONNECTED) if there is no connected account.
+        """
+        with self._lock_for(user_id):  # a running background update finishes first
+            account = self._accounts.get(user_id)
+            if account is None or account.status == CalendarAccountStatus.NOT_CONNECTED:
+                raise CalendarError(CalendarError.NOT_CONNECTED)
+            removed = failed = 0
+            warning = None
+            try:
+                run = self._open_run(account)
+            except CalendarError as exc:  # tokens that no longer work: there is nothing to delete or cancel
+                run, warning = None, exc.code
+                failed = self.linked_event_count(user_id) if remove_events else 0
+            if run is not None and remove_events:
+                links = self._links.list_links(user_id)
+                outcomes = self._send(
+                    [lambda t, g=link.google_event_id: self._provider.delete_event(t, g) for link in links], run
+                )
+                for _, failure in outcomes:
+                    if failure is None:
+                        removed += 1
+                    else:
+                        failed += 1
+                        code = failure.code if isinstance(failure, CalendarError) else CalendarError.UNAVAILABLE
+                        warning = warning or code
+                failed += len(links) - len(outcomes)  # requests that were not sent after an error
+            if run is not None:
+                try:
+                    self._provider.revoke(run.tokens)
+                except CalendarError as exc:
+                    warning = warning or exc.code
+            self._links.remove_all(user_id)
+            self._accounts.clear(user_id)
+        return DisconnectResult(removed, failed, warning)
 
     # ------------------------------------------------------------------ state (F-30)
 

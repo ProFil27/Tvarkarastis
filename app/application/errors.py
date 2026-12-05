@@ -63,3 +63,26 @@ class CalendarError(Exception):
     def __init__(self, code: str, message: str = ""):
         super().__init__(message or code)
         self.code = code
+
+
+class RecommendationFailed(Exception):
+    """The recommendation agent did not return a valid answer (N-52)."""
+
+    def __init__(self, message: str, attempts: int):
+        super().__init__(message)
+        self.attempts = attempts
+
+
+class RecommendationError(Exception):
+    """A recommendation operation cannot be done. `code` is one of the constants below; the web layer translates it."""
+
+    CONSENT_REQUIRED = "CONSENT_REQUIRED"  # the user did not agree to send the week's data to the AI provider (N-54)
+    NOT_FOUND = "NOT_FOUND"  # no such recommendation, or it belongs to another user (N-21)
+    NOT_PROPOSED = "NOT_PROPOSED"  # it was already accepted or rejected
+    OUTDATED = "OUTDATED"  # the lecture or shift it refers to has been changed or removed since
+    FAILED = "FAILED"  # the AI request failed after 3 attempts (N-52)
+    NOTHING_TO_SUGGEST = "NOTHING_TO_SUGGEST"  # the agent found no useful change for this week
+
+    def __init__(self, code: str, message: str = ""):
+        super().__init__(message or code)
+        self.code = code

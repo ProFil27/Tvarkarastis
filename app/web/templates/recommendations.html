@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block title %}Rekomendacijos{% endblock %}
+{% block content %}
+    <div class="head">
+        <div>
+            <h1>Rekomendacijos</h1>
+            <div class="sub">DI pasiūlymai, kaip padidinti laisvą laiką. Tvarkaraštis keičiamas tik jums priėmus pasiūlymą.</div>
+        </div>
+        <div class="week">
+            <a class="arr" href="{{ url_for('recommendations.view', week=previous_week.isoformat()) }}" title="Ankstesnė savaitė">‹</a>
+            <div class="card" style="margin:0;padding:10px 18px;font-weight:600">{{ week_start.isoformat() }} – {{ week_end.isoformat() }}</div>
+            <a class="arr" href="{{ url_for('recommendations.view', week=next_week.isoformat()) }}" title="Kita savaitė">›</a>
+        </div>
+    </div>
+
+    <form method="post" action="{{ url_for('recommendations.request_recommendations', week=week_start.isoformat()) }}" class="card">
+        <label class="consent inline" style="margin-top:0">
+            <input type="checkbox" name="consent" {% if consent %}checked{% endif %}>
+            <span>Sutinku, kad pasirinktos savaitės studijų įvykiai, darbo pamainos, konfliktai ir laisvo laiko blokai būtų siunčiami DI paslaugos tiekėjui.</span>
+        </label>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:16px">
+            <div class="hint" style="margin:0">Pasiūlymai skaičiuojami šiai savaitei. Privalomų paskaitų sistema niekada nesiūlo išimti.</div>
+            <button type="submit" class="btn p">Gauti rekomendacijų</button>
+        </div>
+    </form>
+
+    {% if not items %}
+        <div class="card">
+            <h2>Rekomendacijų nėra</h2>
+            <div class="sub">Šiai savaitei dar nėra pasiūlymų. Pažymėkite sutikimą ir paspauskite „Gauti rekomendacijų“.</div>
+        </div>
+    {% endif %}
+
+    {% for item in items %}
+        {% set rec = item.recommendation %}
+        <div class="card">
+            <div class="reco-head">
+                <div>
+                    <b style="font-size:17px">Pasiūlymas {{ loop.index }} · {{ item|recommendation_title }}</b>
+                    <div class="sub" style="margin:4px 0 0">{{ item|recommendation_target }}</div>
+                    {% set new_time = item|recommendation_new_interval %}
+                    {% if new_time %}<div class="sub" style="margin:2px 0 0">Naujas laikas: <b>{{ new_time }}</b></div>{% endif %}
+                    {% if rec.explanation %}<div class="hint">{{ rec.explanation }}</div>{% endif %}
+                </div>
+                <span class="chip {{ 'changed' if rec.status.name == 'PROPOSED' else 'free' if rec.status.name == 'ACCEPTED' else 'was' }}" style="align-self:flex-start">{{ rec.status|status_label }}</span>
+            </div>
+            <div class="reco-stats">
+                <div class="card"><div class="sub" style="margin:0">Laisvo laiko pokytis</div><b>{{ rec.free_time_change|signed('min.') }}</b></div>
+                <div class="card"><div class="sub" style="margin:0">Konfliktų pokytis</div><b>{{ rec.conflict_change|signed }}</b></div>
+            </div>
+
+            {% if rec.status.name == 'PROPOSED' %}
+                <form method="post">
+                    <input type="hidden" name="week" value="{{ week_start.isoformat() }}">
+                    <div style="margin-bottom:12px">
+                        <div class="sub" style="margin:0 0 4px">Pastabos (atmetant)</div>
+                        <textarea class="reco-notes" name="notes" maxlength="500" placeholder="Pvz., šių pratybų norėčiau neišimti, siūlykite kitą pakeitimą."></textarea>
+                    </div>
+                    <div class="reco-actions">
+                        <a class="btn s" href="{{ url_for('recommendations.view', week=week_start.isoformat(), compare=rec.id) }}">Palyginti</a>
+                        <button type="submit" class="btn p" formaction="{{ url_for('recommendations.accept', recommendation_id=rec.id) }}">Priimti</button>
+                        <button type="submit" class="btn s" formaction="{{ url_for('recommendations.reject', recommendation_id=rec.id) }}">Atmesti</button>
+                    </div>
+                </form>
+            {% elif rec.status.name == 'REJECTED' and rec.notes %}
+                <div class="sub" style="margin:0 0 4px">Jūsų pastabos</div>
+                <div style="border:1px solid #dcdfec;border-radius:9px;padding:10px 12px;color:#6b6f8a;background:#fff">{{ rec.notes }}</div>
+            {% endif %}
+        </div>
+    {% endfor %}
+
+    {% if compare %}
+        {% set c = compare.comparison %}
+        {% set d = compare.day %}
+        {% set rec = compare.item.recommendation %}
+        <div class="card" id="compare">
+            <b style="font-size:17px">Palyginimas: prieš ir po</b>
+            <div class="reco-cols">
+                <div>
+                    <div class="sub" style="margin:0 0 6px">Prieš</div>
+                    <table style="font-size:14px">
+                        <tr>
+                            <td><b>{{ (compare.item.event.weekday.label if compare.item.event else compare.item.shift.weekday.label) }}</b></td>
+                            <td>
+                                {% set before = d.event_before or d.shift_before %}
+                                <span class="chip {{ 'was' if rec.status.name == 'PROPOSED' }}">{{ before.start_time.strftime('%H:%M') }}–{{ before.end_time.strftime('%H:%M') }}</span>
+                                {{ compare.item.event.subject_name if compare.item.event else compare.item.shift.workplace_name }}
+                            </td>
+                        </tr>
+                        <tr><td><b>Laisvas laikas</b></td><td><span class="chip free">{{ d.free_blocks_before|blocks_text }}</span></td></tr>
+                    </table>
+                </div>
+                <div>
+                    <div class="sub" style="margin:0 0 6px">Po</div>
+                    <table style="font-size:14px">
+                        <tr>
+                            {% set after = d.event_after or d.shift_after %}
+                            <td><b>{{ (after.weekday.label if after else (compare.item.event.weekday.label if compare.item.event else compare.item.shift.weekday.label)) }}</b></td>
+                            <td>
+                                {% if after and compare.item.switch_to %}
+                                    <span class="chip changed">{{ after.start_time.strftime('%H:%M') }}–{{ after.end_time.strftime('%H:%M') }} · {{ after.subgroup }} pogrupis</span>
+                                {% elif after %}
+                                    <span class="chip changed">{{ after.start_time.strftime('%H:%M') }}–{{ after.end_time.strftime('%H:%M') }} · perkelta</span>
+                                {% else %}
+                                    <span class="chip changed">praleista</span>
+                                {% endif %}
+                                {{ compare.item.event.subject_name if compare.item.event else compare.item.shift.workplace_name }}
+                            </td>
+                        </tr>
+                        <tr><td><b>Laisvas laikas</b></td><td><span class="chip free">{{ d.free_blocks_after|blocks_text }}</span></td></tr>
+                    </table>
+                </div>
+            </div>
+            <div class="reco-totals">
+                <span class="chip free">Laisvas laikas: {{ c.free_minutes_before }} → {{ c.free_minutes_after }} min.</span>
+                <span class="chip free">Laisvo laiko blokų: {{ c.blocks_before }} → {{ c.blocks_after }}</span>
+                <span class="chip free">Konfliktų: {{ c.conflicts_before }} → {{ c.conflicts_after }}</span>
+            </div>
+        </div>
+    {% endif %}
+{% endblock %}

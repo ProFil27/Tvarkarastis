@@ -29,11 +29,19 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         week_pattern_label=filters.week_pattern_label,
         local_datetime=filters.local_datetime,
         timeline=filters.timeline,
+        signed=filters.signed,
+        status_label=filters.status_label,
+        recommendation_title=filters.recommendation_title,
+        recommendation_target=filters.recommendation_target,
+        recommendation_new_interval=filters.recommendation_new_interval,
+        blocks_text=filters.blocks_text,
     )
 
+    from app.web.account.routes import account_bp
     from app.web.auth.routes import auth_bp
     from app.web.calendar.routes import calendar_bp
     from app.web.home import home_bp
+    from app.web.recommendations.routes import recommendations_bp
     from app.web.reminders.routes import reminders_bp
     from app.web.schedule.routes import schedule_bp
     from app.web.study_events.routes import study_events_bp
@@ -41,7 +49,8 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
     from app.web.work_shifts.routes import work_shifts_bp
 
     blueprints = (
-        home_bp, auth_bp, schedule_bp, study_events_bp, work_shifts_bp, week_bp, reminders_bp, calendar_bp
+        home_bp, auth_bp, schedule_bp, study_events_bp, work_shifts_bp, week_bp, reminders_bp, calendar_bp,
+        recommendations_bp, account_bp,
     )
     for blueprint in blueprints:
         app.register_blueprint(blueprint)

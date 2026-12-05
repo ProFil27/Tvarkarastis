@@ -84,3 +84,14 @@ class PostgresCalendarAccountRepository:
     def set_status(self, user_id: int, status: CalendarAccountStatus) -> None:
         with self._db.cursor(commit=True) as cur:
             cur.execute("UPDATE calendar_accounts SET status = %s WHERE user_id = %s", (status.value, user_id))
+
+    def clear(self, user_id: int) -> None:
+        with self._db.cursor(commit=True) as cur:
+            cur.execute(
+                """
+                UPDATE calendar_accounts SET status = %s, google_email = NULL, access_token_enc = NULL,
+                    refresh_token_enc = NULL, token_expires_at = NULL, consent_given_at = NULL, connected_at = NULL
+                WHERE user_id = %s
+                """,
+                (CalendarAccountStatus.NOT_CONNECTED.value, user_id),
+            )

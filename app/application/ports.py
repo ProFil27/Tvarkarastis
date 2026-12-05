@@ -5,10 +5,11 @@ hashing). Services depend only on these protocols, so storage or the AI provider
 can be replaced without touching business logic (N-18, N-19).
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from typing import Protocol
 
+from app.domain.free_time import FreeTimeBlock, FreeTimeConfig
 from app.domain.entities import (
     AiRequestType,
     CalendarAccount,
@@ -21,6 +22,9 @@ from app.domain.entities import (
     NotificationType,
     PdfDocument,
     PdfStatus,
+    Recommendation,
+    RecommendationStatus,
+    RecommendationType,
     ReminderSetting,
     ReminderType,
     ShiftSeries,
@@ -47,6 +51,39 @@ class AnalysisResult:
     attempts: int
 
 
+@dataclass(frozen=True)
+class ProposedChange:
+    """One proposal as returned by the recommendation agent, before the system checks it (F-38, F-39)."""
+
+    recommendation_type: RecommendationType
+    study_event_id: int | None
+    work_shift_id: int | None
+    new_start_time: time | None = None
+    free_time_change: int = 0  # what the agent claims; the system recomputes it
+    explanation: str | None = None
+    switch_to_event_id: int | None = None  # SWITCH_GROUP: the class of another subgroup to attend instead
+
+
+@dataclass(frozen=True)
+class RecommendationRequest:
+    """What AI agent 2 receives for a recommendation: the selected week only (N-54)."""
+
+    week_start: date
+    events: list[StudyEvent]
+    shifts: list[WorkShift]
+    conflicts: list[DetectedConflict]
+    free_blocks: list[FreeTimeBlock]
+    config: FreeTimeConfig
+    rejected: list[Recommendation] = field(default_factory=list)  # earlier proposals the user rejected, with notes
+    alternatives: list[StudyEvent] = field(default_factory=list)  # the same classes in other subgroups
+
+
+@dataclass(frozen=True)
+class RecommendationResult:
+    proposals: list[ProposedChange]
+    attempts: int
+
+
 class PasswordHasher(Protocol):
     def hash(self, password: str) -> str: ...
 
@@ -57,6 +94,10 @@ class UserRepository(Protocol):
     def add(self, name: str, email: str, password_hash: str, ai_consent: bool) -> User: ...
 
     def get_by_email(self, email: str) -> User | None: ...
+
+    def delete(self, user_id: int) -> bool:
+        """Remove the user and all of their data in one transaction; nothing is removed if it fails (F-35, N-53)."""
+        ...
 
 
 class PdfDocumentRepository(Protocol):
@@ -73,9 +114,19 @@ class ScheduleRepository(Protocol):
     ) -> int: ...
 
     def list_study_events(
-        self, user_id: int, week_start: date | None = None, week_end: date | None = None
+        self,
+        user_id: int,
+        week_start: date | None = None,
+        week_end: date | None = None,
+        include_inactive: bool = False,
     ) -> list[StudyEvent]:
-        """All study events of the user; if a week is given, only schedules valid in that week."""
+        """The study events the user attends; if a week is given, only schedules valid in that week.
+
+        With include_inactive the classes of other subgroups (kept as alternatives) are returned as well."""
+        ...
+
+    def set_event_active(self, user_id: int, event_id: int, active: bool) -> bool:
+        """Start or stop attending the user's class (a group switch); False if it is not theirs."""
         ...
 
     def count_events(self, user_id: int) -> int:
@@ -216,6 +267,28 @@ class ConflictAnalyzer(Protocol):
         ...
 
 
+class ScheduleRecommender(Protocol):
+    def recommend(self, request: RecommendationRequest) -> RecommendationResult:
+        """Propose changes that increase the free time. Raises RecommendationFailed (after 3 attempts)."""
+        ...
+
+
+class RecommendationRepository(Protocol):
+    def add(self, recommendation: Recommendation) -> Recommendation: ...
+
+    def get(self, user_id: int, recommendation_id: int) -> Recommendation | None:
+        """The recommendation only if it belongs to the user (N-21)."""
+        ...
+
+    def list_for_week(self, user_id: int, week_start: date) -> list[Recommendation]:
+        """The user's recommendations made for that week, oldest first."""
+        ...
+
+    def set_status(
+        self, user_id: int, recommendation_id: int, status: RecommendationStatus, notes: str | None = None
+    ) -> None: ...
+
+
 @dataclass(frozen=True)
 class AuthorizationRequest:
     """Where to send the user to approve access, and the PKCE verifier needed to finish the sign-in."""
@@ -257,6 +330,10 @@ class CalendarAccountRepository(Protocol):
 
     def set_status(self, user_id: int, status: CalendarAccountStatus) -> None: ...
 
+    def clear(self, user_id: int) -> None:
+        """Disconnect: remove the stored tokens and set the status NOT_CONNECTED (F-34)."""
+        ...
+
 
 class CalendarProvider(Protocol):
     """The calendar service (IGoogleCalendar). Only the adapter for that service implements it (N-41, N-42)."""
@@ -289,6 +366,10 @@ class CalendarProvider(Protocol):
         """Delete an event; an event that is already gone counts as deleted."""
         ...
 
+    def revoke(self, tokens: CalendarTokens) -> None:
+        """Cancel the access the user granted (F-34). Raises CalendarError(UNAVAILABLE) if Google is unreachable."""
+        ...
+
 
 class CalendarEventRepository(Protocol):
     def list_links(self, user_id: int) -> list[CalendarEventLink]: ...
@@ -310,6 +391,10 @@ class CalendarEventRepository(Protocol):
         ...
 
     def remove_link(self, link_id: int) -> None: ...
+
+    def remove_all(self, user_id: int) -> None:
+        """Forget every link of the user (the Google events themselves are not touched), F-34."""
+        ...
 
 
 class SyncOperationRepository(Protocol):

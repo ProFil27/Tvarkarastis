@@ -93,7 +93,7 @@ def upload(client, replace):
 ROW = {
     "row_count": "1", "subject_0": "Naujas", "event_type_0": "PASKAITA", "day_of_week_0": "PIRMADIENIS",
     "week_pattern_0": "KIEKVIENA", "start_time_0": "09:00", "end_time_0": "10:30", "room_0": "A1",
-    "is_mandatory_0": "on",
+    "is_mandatory_0": "on", "is_active_0": "on",
 }
 
 

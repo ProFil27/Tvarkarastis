@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Ištrinti paskyrą{% endblock %}
+{% block content %}
+    <div class="overlay">
+        <form method="post" action="{{ url_for('account.delete') }}" class="card">
+            <h2 style="font-size:19px;color:var(--bad)">Ištrinti paskyrą?</h2>
+            <div class="sub" style="margin:8px 0 12px">
+                Bus negrįžtamai ištrinti visi jūsų duomenys: tvarkaraščiai, studijų įvykiai, darbo pamainos, konfliktai, pranešimai, PDF dokumentai ir rekomendacijos. Tęsti?
+            </div>
+            {% if calendar_connected %}
+                <label class="choice"><input type="radio" name="calendar" value="keep" checked>Palikti Google Calendar įvykius</label>
+                <label class="choice" style="margin-bottom:16px"><input type="radio" name="calendar" value="remove">Pašalinti sistemos sukurtus Google Calendar įvykius</label>
+            {% endif %}
+            <div style="display:flex;gap:10px">
+                <button type="submit" class="btn d solid">Ištrinti paskyrą</button>
+                <a class="btn s" href="{{ url_for('home.index') }}">Atšaukti</a>
+            </div>
+        </form>
+    </div>
+{% endblock %}

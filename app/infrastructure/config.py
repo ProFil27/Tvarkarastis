@@ -2,6 +2,9 @@ import configparser
 import os
 from datetime import date
 
+from app.domain.free_time import FreeTimeConfig
+from app.domain.rules import DEFAULT_DAY_END, DEFAULT_DAY_START, DEFAULT_FREE_TIME_MIN_MINUTES
+
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _CONFIG_PATH = os.path.join(_ROOT, "config.ini")
 
@@ -78,6 +81,13 @@ class Settings:
 
         self.semester_start_dates = _parse_semester_starts(
             get("SEMESTER_START_DATES", "reminders", "semester_start_dates", "09-01,02-01")
+        )
+
+        # Free time blocks and recommendations (sprint 3, N-50): the part of the day that is searched for free time.
+        self.free_time = FreeTimeConfig.from_text(
+            get("DAY_START", "free_time", "day_start", DEFAULT_DAY_START),
+            get("DAY_END", "free_time", "day_end", DEFAULT_DAY_END),
+            get("FREE_TIME_MIN_MINUTES", "free_time", "min_minutes", str(DEFAULT_FREE_TIME_MIN_MINUTES)),
         )
 
         self.secret_key = get("SECRET_KEY", "app", "secret_key")

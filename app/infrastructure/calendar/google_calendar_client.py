@@ -32,6 +32,7 @@ log = logging.getLogger(__name__)
 AUTH_URI = "https://accounts.google.com/o/oauth2/auth"
 TOKEN_URI = "https://oauth2.googleapis.com/token"
 USERINFO_URI = "https://openidconnect.googleapis.com/v1/userinfo"
+REVOKE_URI = "https://oauth2.googleapis.com/revoke"
 # Minimal access (N-44): calendar events and the account's e-mail address only.
 SCOPES = [
     "openid",
@@ -175,6 +176,18 @@ class GoogleCalendarClient:
         except CalendarError as exc:
             if exc.code != CalendarError.NOT_FOUND:  # already deleted in Google: nothing left to do
                 raise
+
+    def revoke(self, tokens: CalendarTokens) -> None:
+        """Cancel the access the user granted (F-34). A token Google no longer knows counts as revoked."""
+        try:
+            response = requests.post(
+                REVOKE_URI, data={"token": tokens.refresh_token or tokens.access_token}, timeout=10
+            )
+        except (requests.RequestException, OSError) as exc:
+            raise CalendarError(CalendarError.UNAVAILABLE, type(exc).__name__)
+        if response.status_code >= 500 or response.status_code == 429:
+            raise CalendarError(CalendarError.UNAVAILABLE, f"HTTP {response.status_code}")
+        # HTTP 400 "invalid_token": already revoked or expired - nothing left to cancel
 
     def _pace(self) -> None:
         """Wait until this request may start (see min_interval)."""

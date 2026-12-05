@@ -27,6 +27,10 @@
         </div>
     {% endfor %}
 
+    <div style="margin:0 0 14px">
+        <span class="chip free" style="font-size:14px;padding:6px 12px">Laisvo laiko blokų: {{ week.free_block_count }}</span>
+    </div>
+
     {% if not week.has_data %}
         <div class="card">
             <h2>Duomenų nėra</h2>
@@ -43,7 +47,7 @@
     <div class="card" style="padding:0;overflow:hidden">
         <table>
             <tr>
-                <th style="padding-left:24px">Diena</th><th>Studijos</th><th>Darbas</th><th>Būsena</th>
+                <th style="padding-left:24px">Diena</th><th>Studijos</th><th>Darbas</th><th>Laisvas laikas</th><th>Būsena</th>
             </tr>
             {% for day in week.days %}
                 <tr class="{{ 'row-bad' if day.has_conflict }}">
@@ -64,6 +68,15 @@
                             <span class="ev">
                                 <span class="chip work">{{ item.shift.start_time.strftime('%H:%M') }}–{{ item.shift.end_time.strftime('%H:%M') }}</span>
                                 {{ item.shift.workplace_name }}
+                            </span>
+                        {% else %}
+                            <span class="empty">—</span>
+                        {% endfor %}
+                    </td>
+                    <td>
+                        {% for block in day.free_blocks %}
+                            <span class="ev">
+                                <span class="chip free">{{ block.start.strftime('%H:%M') }}–{{ block.end.strftime('%H:%M') }} · Laisva ({{ block.duration_minutes }} min.)</span>
                             </span>
                         {% else %}
                             <span class="empty">—</span>

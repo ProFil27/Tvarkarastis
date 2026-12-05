@@ -4,7 +4,7 @@ from dataclasses import asdict, dataclass
 
 from app.application.validation import format_time, parse_time, validate_time_range
 from app.domain.entities import StudyEvent, StudyEventType, WeekPattern
-from app.domain.rules import MAX_ROOM_LENGTH, MAX_SUBJECT_LENGTH
+from app.domain.rules import MAX_ROOM_LENGTH, MAX_SUBGROUP, MAX_SUBJECT_LENGTH
 from app.domain.weekday import Weekday
 
 
@@ -20,6 +20,8 @@ class ReviewRow:
     room: str
     is_mandatory: bool
     week_pattern: str = WeekPattern.EVERY_WEEK.value
+    subgroup: str = "0"  # the "Pogrupis" column (0 = the whole stream)
+    is_active: bool = True  # the student attends this class (False: another subgroup, kept as an alternative)
 
     @classmethod
     def from_event(cls, event: StudyEvent) -> "ReviewRow":
@@ -32,6 +34,8 @@ class ReviewRow:
             room=event.room or "",
             is_mandatory=event.is_mandatory,
             week_pattern=event.week_pattern.value,
+            subgroup=str(event.subgroup),
+            is_active=event.is_active,
         )
 
     def to_dict(self) -> dict:
@@ -51,6 +55,8 @@ def validate_row(row: ReviewRow) -> dict[str, str]:
         errors["day_of_week"] = "invalid_choice"
     if row.week_pattern not in {p.value for p in WeekPattern}:
         errors["week_pattern"] = "invalid_choice"
+    if not row.subgroup.strip().isdigit() or int(row.subgroup) > MAX_SUBGROUP:
+        errors["subgroup"] = "invalid_choice"
     if len(row.room.strip()) > MAX_ROOM_LENGTH:
         errors["room"] = "too_long"
     return errors
@@ -68,4 +74,6 @@ def row_to_event(row: ReviewRow) -> StudyEvent:
         room=row.room.strip() or None,
         is_mandatory=row.is_mandatory,
         week_pattern=WeekPattern(row.week_pattern),
+        subgroup=int(row.subgroup),
+        is_active=row.is_active,
     )

@@ -12,8 +12,10 @@ from app.application.ports import (
     ScheduleRepository,
     WorkShiftRepository,
 )
-from app.domain.academic_week import pattern_applies, week_number
+from app.domain.academic_week import week_number
 from app.domain.entities import Notification, StudyEvent, WorkShift
+from app.domain.free_time import DEFAULT_FREE_TIME, FreeTimeBlock, FreeTimeConfig, free_blocks
+from app.domain.week_plan import runs_in_week
 from app.domain.weekday import Weekday
 
 
@@ -43,6 +45,7 @@ class DayView:
     events: list[WeekEvent] = field(default_factory=list)
     shifts: list[WeekShift] = field(default_factory=list)
     conflicts: list[ConflictDetail] = field(default_factory=list)
+    free_blocks: list[FreeTimeBlock] = field(default_factory=list)  # F-36, F-37
 
     @property
     def has_conflict(self) -> bool:
@@ -59,19 +62,14 @@ class WeekView:
     has_data: bool
     week_number: int  # 1 or 2: the study week (see domain/academic_week.py)
 
+    @property
+    def free_block_count(self) -> int:
+        """Number of free time blocks of the week (F-37); 0 if there are none."""
+        return sum(len(day.free_blocks) for day in self.days)
+
 
 def monday_of(day: date) -> date:
     return day - timedelta(days=day.weekday())
-
-
-def _runs_in_week(event: StudyEvent, week_start: date) -> bool:
-    """A study event repeats weekly (or on week 1 / week 2 only) inside the validity period of its schedule."""
-    day = week_start + timedelta(days=event.weekday.index)
-    if event.valid_from is not None and day < event.valid_from:
-        return False
-    if event.valid_to is not None and day > event.valid_to:
-        return False
-    return pattern_applies(event.week_pattern, day)
 
 
 class WeekViewService:
@@ -81,18 +79,20 @@ class WeekViewService:
         shifts: WorkShiftRepository,
         conflicts: ConflictRepository,
         notifications: NotificationRepository,
+        free_time: FreeTimeConfig = DEFAULT_FREE_TIME,
     ):
         self._schedules = schedules
         self._shifts = shifts
         self._conflicts = conflicts
         self._notifications = notifications
+        self._free_time = free_time
 
     def get_week(self, user_id: int, week_start: date) -> WeekView:
         week_start = monday_of(week_start)
         week_end = week_start + timedelta(days=6)
 
         events = [
-            e for e in self._schedules.list_study_events(user_id, week_start, week_end) if _runs_in_week(e, week_start)
+            e for e in self._schedules.list_study_events(user_id, week_start, week_end) if runs_in_week(e, week_start)
         ]
         shifts = [s for s in self._shifts.list_for_user(user_id) if week_start <= s.work_date <= week_end]
         events_by_id = {e.id: e for e in events}
@@ -108,6 +108,8 @@ class WeekViewService:
         days = []
         for weekday in Weekday:
             day = week_start + timedelta(days=weekday.index)
+            busy = [(e.start_time, e.end_time) for e in events if e.weekday == weekday]
+            busy += [(s.start_time, s.end_time) for s in shifts if s.work_date == day]
             days.append(
                 DayView(
                     weekday=weekday,
@@ -119,6 +121,7 @@ class WeekViewService:
                         for c in conflicts
                         if events_by_id[c.study_event_id].weekday == weekday
                     ],
+                    free_blocks=free_blocks(day, busy, self._free_time),
                 )
             )
 

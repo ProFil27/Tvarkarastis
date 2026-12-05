@@ -1,7 +1,9 @@
 """Jinja helpers for presentation only."""
 
+from app.application.recommendation_service import RecommendationItem
 from app.application.week_view_service import ConflictDetail
-from app.domain.entities import StudyEventType, WeekPattern
+from app.domain.entities import RecommendationType, RecommendationStatus, StudyEventType, WeekPattern
+from app.domain.free_time import FreeTimeBlock, from_minutes, to_minutes
 
 _EVENT_TYPE_LABELS = {
     StudyEventType.LECTURE: "paskaita",
@@ -70,3 +72,79 @@ def timeline(detail: ConflictDetail) -> dict[str, float]:
         "overlap_left": pct(overlap_start - start),
         "overlap_width": pct(overlap_end - overlap_start),
     }
+
+
+# ---- Sprint 3: recommendations (F-38..F-42) ------------------------------------------------------------------
+
+_STATUS_LABELS = {
+    RecommendationStatus.PROPOSED: "Pasiūlyta",
+    RecommendationStatus.ACCEPTED: "Priimta",
+    RecommendationStatus.REJECTED: "Atmesta",
+}
+
+
+def signed(value: int, unit: str = "") -> str:
+    """+90 min. / −65 min. / 0 min. (a real minus sign for negative values)."""
+    text = f"+{value}" if value > 0 else f"−{-value}" if value < 0 else "0"
+    return f"{text} {unit}".strip()
+
+
+def status_label(status: RecommendationStatus) -> str:
+    return _STATUS_LABELS[status]
+
+
+def _hhmm(value) -> str:
+    return value.strftime("%H:%M")
+
+
+def recommendation_title(item: RecommendationItem) -> str:
+    """"Išimti neprivalomą paskaitą" / "Perkelti darbo pamainą" ..."""
+    remove = item.recommendation.recommendation_type == RecommendationType.REMOVE
+    if item.recommendation.recommendation_type == RecommendationType.SWITCH_GROUP:
+        return "Pakeisti pogrupį"
+    if item.recommendation.work_shift_id is not None:
+        return "Išimti darbo pamainą" if remove else "Perkelti darbo pamainą"  # a removal can only be an old proposal
+    if remove:
+        return "Praleisti neprivalomą paskaitą"
+    return "Perkelti paskaitą"
+
+
+def recommendation_target(item: RecommendationItem) -> str:
+    """The lecture or shift the proposal refers to, e.g. "Duomenų bazės (pratybos): antradienis 10:15–11:45"."""
+    if item.event is not None and item.switch_to is not None:
+        event, other = item.event, item.switch_to
+        return "{} ({}): {} pogrupis, {} {}–{} → {} pogrupis, {} {}–{}".format(
+            event.subject_name, event_type_label(event.event_type),
+            event.subgroup, event.weekday.label.lower(), _hhmm(event.start_time), _hhmm(event.end_time),
+            other.subgroup, other.weekday.label.lower(), _hhmm(other.start_time), _hhmm(other.end_time),
+        )
+    if item.event is not None:
+        event = item.event
+        kind = event_type_label(event.event_type) + ("" if event.is_mandatory else ", neprivaloma")
+        return "{} ({}): {} {}–{}".format(
+            event.subject_name, kind, event.weekday.label.lower(), _hhmm(event.start_time), _hhmm(event.end_time)
+        )
+    if item.shift is not None:
+        shift = item.shift
+        return "{}: {} {} {}–{}".format(
+            shift.workplace_name, shift.weekday.label.lower(), shift.work_date.isoformat(),
+            _hhmm(shift.start_time), _hhmm(shift.end_time),
+        )
+    return "Įrašas nebeegzistuoja (pakeistas ar pašalintas)."
+
+
+def recommendation_new_interval(item: RecommendationItem) -> str | None:
+    """The new time of a proposed move, e.g. "12:00–13:30"; None for a removal."""
+    record = item.event or item.shift
+    start = item.recommendation.new_start_time
+    if record is None or start is None:
+        return None
+    length = to_minutes(record.end_time) - to_minutes(record.start_time)
+    return "{}–{}".format(_hhmm(start), _hhmm(from_minutes(to_minutes(start) + length)))
+
+
+def blocks_text(blocks: list[FreeTimeBlock]) -> str:
+    """"2 blokai (750 min.)"."""
+    return "{} {} ({} min.)".format(
+        len(blocks), plural_lt(len(blocks), "blokas", "blokai", "blokų"), sum(b.duration_minutes for b in blocks)
+    )

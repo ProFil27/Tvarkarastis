@@ -24,8 +24,8 @@ class StudyEventService:
         self._today = today
 
     def list_events(self, user_id: int) -> list[StudyEvent]:
-        """The user's events ordered by weekday, then start time."""
-        events = self._schedules.list_study_events(user_id)
+        """The user's events (also the alternatives of other subgroups) ordered by weekday, then start time."""
+        events = self._schedules.list_study_events(user_id, include_inactive=True)
         return sorted(events, key=lambda e: (e.weekday.index, e.start_time, e.subject_name))
 
     def get_event(self, user_id: int, event_id: int) -> StudyEvent | None:
@@ -54,6 +54,16 @@ class StudyEventService:
         if removed:
             self._on_change(user_id)
         return removed
+
+    def switch_group(self, user_id: int, attended_id: int, new_id: int) -> bool:
+        """Attend the class `new_id` (another subgroup) instead of `attended_id`; False if either is not the user's."""
+        get = self._schedules.get_event
+        if get(user_id, attended_id) is None or get(user_id, new_id) is None:
+            return False
+        self._schedules.set_event_active(user_id, attended_id, False)
+        self._schedules.set_event_active(user_id, new_id, True)
+        self._on_change(user_id)
+        return True
 
     @staticmethod
     def _validate(row: ReviewRow) -> None:

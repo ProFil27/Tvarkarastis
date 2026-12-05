@@ -46,7 +46,7 @@ INSERT INTO study_events (id, schedule_id, subject_id, event_type, day_of_week, 
     (11, 1, 6, 'PASKAITA', 'KETVIRTADIENIS', '10:20', '11:55', 'S4(SRA-II) A09', TRUE, 'KIEKVIENA'),
     (12, 1, 6, 'LABORATORINIS_DARBAS', 'KETVIRTADIENIS', '12:10', '13:45', 'S6(SRL-I) 427', TRUE, 'KIEKVIENA'),
     (13, 2, 7, 'PASKAITA', 'PIRMADIENIS', '08:30', '10:00', 'SRK-I-401', TRUE, 'KIEKVIENA'),
-    (14, 2, 7, 'PRATYBOS', 'ANTRADIENIS', '10:15', '11:45', 'SRK-II-211', TRUE, 'KIEKVIENA'),
+    (14, 2, 7, 'PRATYBOS', 'ANTRADIENIS', '10:15', '11:45', 'SRK-II-211', FALSE, 'KIEKVIENA'),
     (15, 2, 8, 'PASKAITA', 'TRECIADIENIS', '10:15', '11:45', 'SRK-I-105', TRUE, 'KIEKVIENA'),
     (16, 2, 9, 'PRATYBOS', 'PENKTADIENIS', '12:00', '13:30', 'SRA-II-312', TRUE, 'KIEKVIENA'),
     (17, 3, 10, 'PASKAITA', 'PIRMADIENIS', '10:15', '11:45', 'SRK-I-201', TRUE, 'KIEKVIENA'),
@@ -72,7 +72,8 @@ INSERT INTO ai_requests (id, user_id, pdf_document_id, request_type, started_at,
     (2, 2, 2, 'ATPAZINIMAS', now(), now(), 1, NULL),
     (3, 3, 4, 'ATPAZINIMAS', now(), now(), 3, 'Recognition failed after 3 attempts: 503 UNAVAILABLE (model under high demand)'),
     (4, 1, NULL, 'ANALIZE', now(), now(), 1, NULL),
-    (5, 2, NULL, 'ANALIZE', now(), now(), 1, NULL);
+    (5, 2, NULL, 'ANALIZE', now(), now(), 1, NULL),
+    (6, 2, NULL, 'REKOMENDACIJA', now(), now(), 1, NULL);
 
 INSERT INTO conflicts (id, user_id, study_event_id, work_shift_id, overlap_minutes, status) VALUES
     (1, 1, 2, 1, 65, 'AKTYVUS'),
@@ -111,6 +112,15 @@ INSERT INTO sync_operations (id, user_id, operation_type, status, started_at, fi
     (2, 1, 'ATNAUJINIMAS', 'SEKMINGAS', '2026-11-14 10:20', '2026-11-14 10:20', 0, 2, 1, NULL, NULL),
     (3, 1, 'ATNAUJINIMAS', 'KLAIDA', '2026-11-13 18:05', '2026-11-13 18:06', 0, 0, 0, 'UNAVAILABLE', 'Kalendoriaus tiekėjas nepasiekiamas. Patikrinkite interneto ryšį ir bandykite dar kartą.');
 
+-- Recommendations (sprint 3, N-16); the numbers are what the application recomputes for the proposal.
+-- User 2, week 2026-11-16: the optional practical (event 14, Tuesday 10:15-11:45) can be removed (+90 min. free time);
+-- moving the Monday shift (shift 4) to 10:00 removes the conflict with the lecture but costs 60 min. - the user rejected it.
+-- User 1, week 2026-11-23: moving the Wednesday shift (shift 7) to 16:05 removes conflict 3.
+INSERT INTO recommendations (id, user_id, week_start, recommendation_type, study_event_id, work_shift_id, new_start_time, free_time_change, conflict_change, status, notes, explanation, created_at) VALUES
+    (1, 2, '2026-11-16', 'ISIMTI', 14, NULL, NULL, 90, 0, 'PASIULYTA', NULL, 'Neprivalomos pratybos skiria du laisvo laiko blokus.', '2026-11-14 12:00'),
+    (2, 2, '2026-11-16', 'PERKELTI', NULL, 4, '10:00', -60, -1, 'ATMESTA', 'Pamainos laiko keisti negaliu, siūlykite kitą pakeitimą.', 'Vėlesnė pamaina nebesutaptų su paskaita.', '2026-11-14 12:00'),
+    (3, 1, '2026-11-23', 'PERKELTI', NULL, 7, '16:05', -65, -1, 'PASIULYTA', NULL, 'Pamaina prasidėtų, kai baigiasi pratybos.', '2026-11-14 12:05');
+
 -- Keep the serial sequences ahead of the explicit ids above.
 SELECT setval(pg_get_serial_sequence('users', 'id'), 3);
 SELECT setval(pg_get_serial_sequence('pdf_documents', 'id'), 4);
@@ -119,8 +129,9 @@ SELECT setval(pg_get_serial_sequence('subjects', 'id'), 12);
 SELECT setval(pg_get_serial_sequence('study_events', 'id'), 19);
 SELECT setval(pg_get_serial_sequence('workplaces', 'id'), 3);
 SELECT setval(pg_get_serial_sequence('work_shifts', 'id'), 7);
-SELECT setval(pg_get_serial_sequence('ai_requests', 'id'), 5);
+SELECT setval(pg_get_serial_sequence('ai_requests', 'id'), 6);
 SELECT setval(pg_get_serial_sequence('conflicts', 'id'), 5);
 SELECT setval(pg_get_serial_sequence('notifications', 'id'), 5);
 SELECT setval(pg_get_serial_sequence('calendar_events', 'id'), 4);
 SELECT setval(pg_get_serial_sequence('sync_operations', 'id'), 3);
+SELECT setval(pg_get_serial_sequence('recommendations', 'id'), 3);

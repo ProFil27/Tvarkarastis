@@ -1,4 +1,4 @@
--- Tvarkarastis - PostgreSQL schema (sprint 1 + sprint 2; existing databases: db/migrations/)
+-- Tvarkarastis - PostgreSQL schema (sprint 1 + sprint 2 + sprint 3; existing databases: db/migrations/)
 -- Class diagram: User, Schedule, Subject, StudyEvent, Workplace, WorkShift,
 -- PdfDocument, AiRequest, Conflict, Notification.
 -- TimeInterval is a structural class (the week view) and is not stored in a table.
@@ -15,7 +15,7 @@ CREATE TYPE pdf_status AS ENUM ('IKELTAS', 'APDOROJAMAS', 'ATPAZINTAS', 'PATVIRT
 
 CREATE TYPE conflict_status AS ENUM ('AKTYVUS', 'IGNORUOTAS', 'ISSPRESTAS');
 
-CREATE TYPE ai_request_type AS ENUM ('ATPAZINIMAS', 'ANALIZE');
+CREATE TYPE ai_request_type AS ENUM ('ATPAZINIMAS', 'ANALIZE', 'REKOMENDACIJA');
 
 CREATE TYPE reminder_type AS ENUM ('SEMESTRO_PRADZIA', 'MENESIO_PRADZIA');
 
@@ -26,6 +26,10 @@ CREATE TYPE sync_operation_type AS ENUM ('EKSPORTAS', 'ATNAUJINIMAS');
 CREATE TYPE sync_status AS ENUM ('VYKDOMAS', 'SEKMINGAS', 'KLAIDA');
 
 CREATE TYPE notification_type AS ENUM ('KONFLIKTAS', 'SISTEMOS_KLAIDA', 'PRIMINIMAS', 'SINCH_KLAIDA');
+
+CREATE TYPE recommendation_type AS ENUM ('PERKELTI', 'ISIMTI', 'KEISTI_GRUPE');
+
+CREATE TYPE recommendation_status AS ENUM ('PASIULYTA', 'PRIIMTA', 'ATMESTA');
 
 -- On which study weeks an event takes place: every week, only week 1 or only week 2
 CREATE TYPE week_pattern AS ENUM ('KIEKVIENA', 'PIRMA', 'ANTRA');
@@ -79,6 +83,8 @@ CREATE TABLE study_events (
     room VARCHAR(100),
     is_mandatory BOOLEAN NOT NULL DEFAULT TRUE,
     week_pattern week_pattern NOT NULL DEFAULT 'KIEKVIENA',
+    subgroup SMALLINT NOT NULL DEFAULT 0,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
     updated_at TIMESTAMP NOT NULL DEFAULT now(),
     CONSTRAINT study_event_time_check CHECK (end_time > start_time)
 );
@@ -207,6 +213,32 @@ CREATE TABLE sync_operations (
     error_message TEXT
 );
 CREATE INDEX idx_sync_operations_user_id ON sync_operations(user_id);
+
+-- Recommendation: a change of the schedule proposed by AI agent 2 (KVK/AN). It refers to exactly one study event or
+-- work shift of the chosen week and changes nothing until the user accepts it.
+CREATE TABLE recommendations (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    week_start DATE NOT NULL,
+    recommendation_type recommendation_type NOT NULL,
+    study_event_id INTEGER REFERENCES study_events(id) ON DELETE CASCADE,
+    work_shift_id INTEGER REFERENCES work_shifts(id) ON DELETE CASCADE,
+    switch_to_event_id INTEGER REFERENCES study_events(id) ON DELETE CASCADE,
+    new_start_time TIME,
+    free_time_change INTEGER NOT NULL DEFAULT 0,
+    conflict_change INTEGER NOT NULL DEFAULT 0,
+    status recommendation_status NOT NULL DEFAULT 'PASIULYTA',
+    notes VARCHAR(500),
+    explanation TEXT,
+    created_at TIMESTAMP NOT NULL DEFAULT now(),
+    CONSTRAINT recommendation_one_target CHECK (num_nonnulls(study_event_id, work_shift_id) = 1),
+    CONSTRAINT recommendation_move_time CHECK (recommendation_type <> 'PERKELTI' OR new_start_time IS NOT NULL),
+    CONSTRAINT recommendation_switch_target CHECK (
+        (recommendation_type::text = 'KEISTI_GRUPE') = (switch_to_event_id IS NOT NULL)
+        AND (recommendation_type::text <> 'KEISTI_GRUPE' OR study_event_id IS NOT NULL)
+    )
+);
+CREATE INDEX idx_recommendations_user_week ON recommendations(user_id, week_start);
 
 CREATE INDEX idx_schedules_user_id ON schedules(user_id);
 CREATE INDEX idx_study_events_schedule_id ON study_events(schedule_id);

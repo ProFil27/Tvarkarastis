@@ -54,3 +54,7 @@ class PostgresCalendarEventRepository:
     def remove_link(self, link_id: int) -> None:
         with self._db.cursor(commit=True) as cur:
             cur.execute("DELETE FROM calendar_events WHERE id = %s", (link_id,))
+
+    def remove_all(self, user_id: int) -> None:
+        with self._db.cursor(commit=True) as cur:
+            cur.execute("DELETE FROM calendar_events WHERE user_id = %s", (user_id,))
