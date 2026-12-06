@@ -337,6 +337,17 @@ def test_rejecting_saves_the_notes_changes_nothing_and_asks_for_a_new_proposal_w
         RecommendationStatus.REJECTED, RecommendationStatus.PROPOSED]
 
 
+def test_a_plain_new_request_after_a_rejection_still_sends_the_rejected_proposals_and_notes():
+    world = World([remove_event(2)], [move_shift(1, time(10, 0)), remove_event(2)])
+    [first] = request(world)
+    world.service.reject(1, first.id, "Tuo laiku negaliu dirbti.", consent=False)
+
+    request(world)  # the user asks again with the button instead of the rejection form
+
+    sent = world.recommender.requests[-1]
+    assert [(r.study_event_id, r.notes) for r in sent.rejected] == [(2, "Tuo laiku negaliu dirbti.")]
+
+
 def test_rejecting_without_consent_sends_nothing_to_the_agent():
     world = World([remove_event(2)])
     [first] = request(world)
