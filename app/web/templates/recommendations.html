@@ -19,18 +19,20 @@
             <span>Sutinku, kad pasirinktos savaitės studijų įvykiai, darbo pamainos, konfliktai ir laisvo laiko blokai būtų siunčiami DI paslaugos tiekėjui.</span>
         </label>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:16px">
-            <div class="hint" style="margin:0">Pasiūlymai skaičiuojami šiai savaitei. Privalomų paskaitų sistema niekada nesiūlo išimti.</div>
+            <div class="hint" style="margin:0">Pasiūlymai skaičiuojami pasirinktai ir 3 artimiausioms savaitėms. Privalomų paskaitų sistema niekada nesiūlo išimti.</div>
             <button type="submit" class="btn p">Gauti rekomendacijų</button>
         </div>
     </form>
 
-    {% if not items %}
+    {% if not groups %}
         <div class="card">
             <h2>Rekomendacijų nėra</h2>
             <div class="sub">Šiai savaitei dar nėra pasiūlymų. Pažymėkite sutikimą ir paspauskite „Gauti rekomendacijų“.</div>
         </div>
     {% endif %}
 
+    {% for group_week, group_end, items in groups %}
+    <h2 style="margin:22px 0 10px">Savaitė {{ group_week.isoformat() }} – {{ group_end.isoformat() }}</h2>
     {% for item in items %}
         {% set rec = item.recommendation %}
         <div class="card">
@@ -51,13 +53,13 @@
 
             {% if rec.status.name == 'PROPOSED' %}
                 <form method="post">
-                    <input type="hidden" name="week" value="{{ week_start.isoformat() }}">
+                    <input type="hidden" name="week" value="{{ rec.week_start.isoformat() }}">
                     <div style="margin-bottom:12px">
                         <div class="sub" style="margin:0 0 4px">Pastabos (atmetant)</div>
                         <textarea class="reco-notes" name="notes" maxlength="500" placeholder="Pvz., šių pratybų norėčiau neišimti, siūlykite kitą pakeitimą."></textarea>
                     </div>
                     <div class="reco-actions">
-                        <a class="btn s" href="{{ url_for('recommendations.view', week=week_start.isoformat(), compare=rec.id) }}">Palyginti</a>
+                        <a class="btn s" href="{{ url_for('recommendations.view', week=rec.week_start.isoformat(), compare=rec.id) }}">Palyginti</a>
                         <button type="submit" class="btn p" formaction="{{ url_for('recommendations.accept', recommendation_id=rec.id) }}">Priimti</button>
                         <button type="submit" class="btn s" formaction="{{ url_for('recommendations.reject', recommendation_id=rec.id) }}">Atmesti</button>
                     </div>
@@ -67,6 +69,7 @@
                 <div style="border:1px solid #dcdfec;border-radius:9px;padding:10px 12px;color:#6b6f8a;background:#fff">{{ rec.notes }}</div>
             {% endif %}
         </div>
+    {% endfor %}
     {% endfor %}
 
     {% if compare %}

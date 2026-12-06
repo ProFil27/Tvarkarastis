@@ -118,12 +118,28 @@ class RecommendationService:
 
     # ------------------------------------------------------------------ requesting (F-38, F-39)
 
-    def request_recommendations(self, user_id: int, week_start: date, consent: bool) -> list[Recommendation]:
-        """Ask AI agent 2 for proposals for the week and keep the valid ones. Raises RecommendationError."""
+    def request_recommendations(
+        self, user_id: int, week_start: date, consent: bool, weeks: int = 1
+    ) -> list[Recommendation]:
+        """Ask AI agent 2 for proposals for the week and for the `weeks - 1` weeks after it (each week is its own
+        request, N-54) and keep the valid ones. Weeks with nothing to propose or whose request failed are skipped
+        as long as some week gave proposals. Raises RecommendationError."""
         if not consent:
             raise RecommendationError(RecommendationError.CONSENT_REQUIRED)
         week_start = monday_of(week_start)
-        return self._ask(user_id, week_start, self._rejected(user_id, week_start))
+        created, last_error = [], None
+        for offset in range(weeks):
+            week = week_start + timedelta(weeks=offset)
+            try:
+                created += self._ask(user_id, week, self._rejected(user_id, week))
+            except RecommendationError as exc:
+                if exc.code not in (RecommendationError.NOTHING_TO_SUGGEST, RecommendationError.FAILED):
+                    raise
+                if last_error is None or exc.code == RecommendationError.FAILED:
+                    last_error = exc
+        if not created:
+            raise last_error
+        return created
 
     def _rejected(self, user_id: int, week_start: date) -> list[Recommendation]:
         """The week's rejected proposals with their notes: the agent must not repeat them (F-41)."""

@@ -1,10 +1,11 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from flask import Blueprint, flash, redirect, render_template, request, session, url_for
 
 from app.application.errors import RecommendationError, ValidationFailed
 from app.application.week_view_service import monday_of
 from app.domain.clock import local_today
+from app.domain.rules import RECOMMENDATION_WEEKS
 from app.web import messages
 from app.web.context import current_user_id, login_required, services
 
@@ -23,6 +24,17 @@ def _parse_week(value: str | None) -> date:
 
 def _back(week: date):
     return redirect(url_for("recommendations.view", week=week.isoformat()))
+
+
+def _groups(user_id: int, week_start: date) -> list[tuple[date, date, list]]:
+    """The proposals of the selected week and of the weeks after it that a request covers, newest week last."""
+    found = []
+    for offset in range(RECOMMENDATION_WEEKS):
+        week = week_start + timedelta(weeks=offset)
+        items = services().recommendations.list_for_week(user_id, week)
+        if items:
+            found.append((week, week + timedelta(days=6), items))
+    return found
 
 
 @recommendations_bp.route("/", defaults={"week": None})
@@ -44,7 +56,7 @@ def view(week):
         week_end=date.fromordinal(week_start.toordinal() + 6),
         previous_week=date.fromordinal(week_start.toordinal() - 7),
         next_week=date.fromordinal(week_start.toordinal() + 7),
-        items=services().recommendations.list_for_week(user_id, week_start),
+        groups=_groups(user_id, week_start),
         compare=compare,
         consent=session.get(_CONSENT, False),
     )
@@ -57,12 +69,15 @@ def request_recommendations(week):
     week_start = _parse_week(week)
     consent = request.form.get("consent") == "on"
     try:
-        created = services().recommendations.request_recommendations(current_user_id(), week_start, consent)
+        created = services().recommendations.request_recommendations(
+            current_user_id(), week_start, consent, RECOMMENDATION_WEEKS
+        )
     except RecommendationError as exc:
         flash(messages.recommendation_error(exc.code), "error")
     else:
         session[_CONSENT] = True
-        flash(f"Gauta pasiūlymų: {len(created)}.", "success")
+        weeks = len({r.week_start for r in created})
+        flash(f"Gauta pasiūlymų: {len(created)} ({weeks} sav.).", "success")
     return _back(week_start)
 
 

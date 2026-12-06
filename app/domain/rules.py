@@ -19,3 +19,4 @@ MAX_RECOMMENDATION_NOTES_LENGTH = 500  # F-41: the user's notes when a recommend
 MAX_SUBGROUP = 9  # the "Pogrupis" column holds 0 (the whole stream) or a subgroup number
 MAX_SHIFT_MOVE_MINUTES = 120  # a work shift may only be moved slightly: at most this far from its current start
 MAX_RECOMMENDATIONS_PER_REQUEST = 3  # at most this many proposals are kept from one AI answer
+RECOMMENDATION_WEEKS = 4  # one request covers the selected week and the weeks after it, this many weeks in all
