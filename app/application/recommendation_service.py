@@ -120,7 +120,14 @@ class RecommendationService:
         if not consent:
             raise RecommendationError(RecommendationError.CONSENT_REQUIRED)
         week_start = monday_of(week_start)
-        return self._ask(user_id, week_start, rejected=[])
+        return self._ask(user_id, week_start, self._rejected(user_id, week_start))
+
+    def _rejected(self, user_id: int, week_start: date) -> list[Recommendation]:
+        """The week's rejected proposals with their notes: the agent must not repeat them (F-41)."""
+        return [
+            r for r in self._recommendations.list_for_week(user_id, week_start)
+            if r.status == RecommendationStatus.REJECTED
+        ]
 
     def _ask(self, user_id: int, week_start: date, rejected: list[Recommendation]) -> list[Recommendation]:
         plan = self.week_plan(user_id, week_start)
@@ -346,11 +353,7 @@ class RecommendationService:
         self._recommendations.set_status(user_id, recommendation_id, RecommendationStatus.REJECTED, notes or None)
         if not consent:
             return []
-        rejected = [
-            r for r in self._recommendations.list_for_week(user_id, recommendation.week_start)
-            if r.status == RecommendationStatus.REJECTED
-        ]
-        return self._ask(user_id, recommendation.week_start, rejected)
+        return self._ask(user_id, recommendation.week_start, self._rejected(user_id, recommendation.week_start))
 
     def _proposed(self, user_id: int, recommendation_id: int) -> Recommendation:
         recommendation = self._recommendations.get(user_id, recommendation_id)

@@ -11,7 +11,7 @@ from app.application.errors import RecommendationFailed
 from app.application.ports import ProposedChange, RecommendationRequest, RecommendationResult
 from app.application.validation import format_time
 from app.domain.entities import RecommendationType, StudyEvent, WorkShift
-from app.domain.free_time import parse_hhmm
+from app.domain.free_time import from_minutes, parse_hhmm, to_minutes
 from app.domain.rules import MAX_RECOMMENDATIONS_PER_REQUEST, MAX_SHIFT_MOVE_MINUTES
 from app.infrastructure.ai.gemini_client import JsonClient, RetriesExhausted, call_with_retries
 
@@ -32,8 +32,22 @@ Propose at most %d changes that increase the total free time or remove conflicts
     same subject and type but another subgroup. It must not overlap any other class.
 Do not move classes: their times are set by the university. Prefer the smallest change that helps; prefer moving a
 shift to skipping a class when both solve the same problem.
-If "rejected" is present, the user did not like those proposals (see their "notes"): do not repeat them and take the
-notes into account.
+HARD RULES (a proposal that breaks one is discarded by the system):
+  1. A proposal must never create a new conflict: the changed shift or class must not overlap ANY other class or shift
+     of that day afterwards, not only the one it overlapped before. Never trade one conflict for another.
+  2. Check every class of that day (all entries of "study_events" with the same "day_of_week" as the shift's "date")
+     against the new interval start-end before you propose it.
+  3. Each work shift has "allowed_new_starts": the ranges of "new_start" values that cause no overlap, are within the
+     allowed move distance and keep the shift inside day_start-day_end. For a MOVE, "new_start" MUST lie inside one of
+     these ranges. If a shift has no ranges, do not propose to move it.
+  4. Prefer a proposal that removes a conflict AND does not reduce the free time. Never propose a change that makes
+     the total free time smaller unless it removes a conflict completely.
+  5. Never propose two changes for the same shift or class in one answer; they are alternatives, so make them
+     different from each other.
+If "rejected" is present, the user did not like those proposals. Never propose the same change again (same shift or
+class with the same "new_start"). Read every "notes" as a constraint of the user and obey it for ALL new proposals,
+not only for that one: for example "I cannot work at that time" means do not propose a shift that overlaps the
+hours of the rejected proposal; choose a clearly different time, a different kind of change or return [].
 Return ONLY a JSON array (no extra text) whose elements are:
   {"type": "MOVE" | "REMOVE" | "SWITCH_GROUP", "study_event_id": <int or null>, "work_shift_id": <int or null>,
    "switch_to_event_id": <int, SWITCH_GROUP only, otherwise null>,
@@ -85,7 +99,12 @@ def _serialize(request: RecommendationRequest) -> str:
         }
 
     def work_shift(shift: WorkShift) -> dict:
-        return {**interval(shift), "workplace": shift.workplace_name, "date": shift.work_date.isoformat()}
+        return {
+            **interval(shift),
+            "workplace": shift.workplace_name,
+            "date": shift.work_date.isoformat(),
+            "allowed_new_starts": _allowed_starts(shift, request),
+        }
 
     def rejected(item) -> dict:
         return {
@@ -118,6 +137,34 @@ def _serialize(request: RecommendationRequest) -> str:
     if request.rejected:
         data["rejected"] = [rejected(item) for item in request.rejected]
     return json.dumps(data, ensure_ascii=False)
+
+
+_STEP_MINUTES = 5
+
+
+def _allowed_starts(shift: WorkShift, request: RecommendationRequest) -> list[str]:
+    """Ranges "HH:MM-HH:MM" of start times to which `shift` can be moved without overlapping any class or other shift
+    that day (same rules as the checks of the application); computed here so the model does not have to guess."""
+    length = to_minutes(shift.end_time) - to_minutes(shift.start_time)
+    current = to_minutes(shift.start_time)
+    busy = [
+        (to_minutes(e.start_time), to_minutes(e.end_time))
+        for e in request.events if e.weekday.index == shift.work_date.weekday()
+    ] + [
+        (to_minutes(o.start_time), to_minutes(o.end_time))
+        for o in request.shifts if o.id != shift.id and o.work_date == shift.work_date
+    ]
+    lowest = max(current - MAX_SHIFT_MOVE_MINUTES, to_minutes(request.config.day_start))
+    highest = min(current + MAX_SHIFT_MOVE_MINUTES, to_minutes(request.config.day_end) - length)
+    ranges: list[list[int]] = []
+    for start in range(lowest, highest + 1):
+        if start == current or any(start < b_end and b_start < start + length for b_start, b_end in busy):
+            continue
+        if ranges and start - ranges[-1][1] == 1:
+            ranges[-1][1] = start
+        else:
+            ranges.append([start, start])
+    return [f"{format_time(from_minutes(a))}-{format_time(from_minutes(b))}" for a, b in ranges]
 
 
 def parse_proposals(

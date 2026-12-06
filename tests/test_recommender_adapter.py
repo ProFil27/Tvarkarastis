@@ -128,3 +128,11 @@ def test_the_prompt_forbids_removing_shifts_and_limits_moves_to_a_slight_change(
     rules = stub.prompts[0].split("Data:")[0]
     assert "NEVER" in rules and "removed" in rules and "at most 120 minutes" in rules
     assert '"mandatory": false' in rules and "Do not move classes" in rules
+
+
+def test_each_shift_lists_the_start_times_that_cause_no_overlap():
+    stub = StubClient([])
+    ScheduleRecommendationAgent(stub).recommend(make_request())
+    data = json.loads(stub.prompts[0].split("Data:")[1])
+    # class 09:00-10:30; the 4 h shift may start at most 120 min from 10:00 and must not touch the class
+    assert data["work_shifts"][0]["allowed_new_starts"] == ["10:30-12:00"]
