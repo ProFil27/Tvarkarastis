@@ -54,6 +54,8 @@ If "rejected" is present, the user did not like those proposals. Never propose t
 class with the same "new_start"). Read every "notes" as a constraint of the user and obey it for ALL new proposals,
 not only for that one: for example "I cannot work at that time" means do not propose a shift that overlaps the
 hours of the rejected proposal; choose a clearly different time, a different kind of change or return [].
+If a note names a day or a time (for example "better on Friday", "start at 10"), use exactly that day and that start
+time when it is inside the allowed ranges; a rejected proposal's day and start time must never be proposed again.
 Return ONLY a JSON array (no extra text) whose elements are:
   {"type": "MOVE" | "REMOVE" | "SWITCH_GROUP", "study_event_id": <int or null>, "work_shift_id": <int or null>,
    "switch_to_event_id": <int, SWITCH_GROUP only, otherwise null>,

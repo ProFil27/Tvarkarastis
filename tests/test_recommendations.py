@@ -296,6 +296,18 @@ def test_one_request_can_cover_the_following_weeks_each_with_its_own_agent_call(
     assert [req.week_start for req in world.recommender.requests] == [WEEK, date(2026, 11, 23)]
 
 
+def test_when_the_agent_only_repeats_a_rejected_proposal_it_is_asked_once_more():
+    world = World([move_shift(1, time(10, 0))], [move_shift(1, time(10, 0))], [remove_event(2)])
+    [first] = request(world)
+    world.service.reject(1, first.id, "Šio laiko nenoriu.", consent=False)
+
+    [new] = request(world)  # the agent repeats the rejected move, then answers again after being told
+
+    assert (new.recommendation_type, new.study_event_id) == (REMOVE, 2) and len(world.recommender.requests) == 3
+    told = world.recommender.requests[2].rejected  # the dropped repeat is sent as a rejected proposal
+    assert len(told) == 2 and "DIFFERENT" in told[1].notes
+
+
 def test_a_week_with_nothing_to_propose_is_skipped_when_another_week_gave_proposals():
     world = World([move_shift(1, time(10, 0))], [])  # the second week: the agent has nothing
     created = world.service.request_recommendations(1, WEEK, True, weeks=2)
