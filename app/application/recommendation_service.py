@@ -44,6 +44,11 @@ from app.domain.week_plan import ScheduleComparison, WeekPlan, runs_in_week
 
 log = logging.getLogger(__name__)
 
+_DROPPED_NOTE = (
+    "The system dropped this proposal: it repeats an earlier one or breaks a rule. Propose a DIFFERENT time or day "
+    "and follow the user's notes of the rejected proposals exactly."
+)
+
 
 @dataclass(frozen=True)
 class RecommendationItem:
@@ -118,12 +123,28 @@ class RecommendationService:
 
     # ------------------------------------------------------------------ requesting (F-38, F-39)
 
-    def request_recommendations(self, user_id: int, week_start: date, consent: bool) -> list[Recommendation]:
-        """Ask AI agent 2 for proposals for the week and keep the valid ones. Raises RecommendationError."""
+    def request_recommendations(
+        self, user_id: int, week_start: date, consent: bool, weeks: int = 1
+    ) -> list[Recommendation]:
+        """Ask AI agent 2 for proposals for the week and for the `weeks - 1` weeks after it (each week is its own
+        request, N-54) and keep the valid ones. Weeks with nothing to propose or whose request failed are skipped
+        as long as some week gave proposals. Raises RecommendationError."""
         if not consent:
             raise RecommendationError(RecommendationError.CONSENT_REQUIRED)
         week_start = monday_of(week_start)
-        return self._ask(user_id, week_start, self._rejected(user_id, week_start))
+        created, last_error = [], None
+        for offset in range(weeks):
+            week = week_start + timedelta(weeks=offset)
+            try:
+                created += self._ask(user_id, week, self._rejected(user_id, week))
+            except RecommendationError as exc:
+                if exc.code not in (RecommendationError.NOTHING_TO_SUGGEST, RecommendationError.FAILED):
+                    raise
+                if last_error is None or exc.code == RecommendationError.FAILED:
+                    last_error = exc
+        if not created:
+            raise last_error
+        return created
 
     def _rejected(self, user_id: int, week_start: date) -> list[Recommendation]:
         """The week's rejected proposals with their notes: the agent must not repeat them (F-41)."""
@@ -132,7 +153,9 @@ class RecommendationService:
             if r.status == RecommendationStatus.REJECTED
         ]
 
-    def _ask(self, user_id: int, week_start: date, rejected: list[Recommendation]) -> list[Recommendation]:
+    def _ask(
+        self, user_id: int, week_start: date, rejected: list[Recommendation], retry: bool = False
+    ) -> list[Recommendation]:
         plan = self.week_plan(user_id, week_start)
         if not plan.events and not plan.shifts:
             raise RecommendationError(RecommendationError.NOTHING_TO_SUGGEST)
@@ -167,6 +190,16 @@ class RecommendationService:
             if r.status == RecommendationStatus.PROPOSED
         ]
         valid = self._verify(user_id, week_start, plan, result.proposals, known)
+        if not valid and result.proposals and rejected and not retry:
+            # Every proposal was a repeat or broke a rule: tell the agent so once, with the dropped proposals as
+            # rejected ones, and let it answer again (a small model often repeats what the user just rejected).
+            dropped = [
+                Recommendation(None, user_id, week_start, p.recommendation_type, p.study_event_id, p.work_shift_id,
+                               p.new_start_time, 0, 0, RecommendationStatus.REJECTED, notes=_DROPPED_NOTE,
+                               switch_to_event_id=p.switch_to_event_id, new_date=p.new_date)
+                for p in result.proposals
+            ]
+            return self._ask(user_id, week_start, list(rejected) + dropped, retry=True)
         if not valid:
             raise RecommendationError(RecommendationError.NOTHING_TO_SUGGEST)
         return [self._recommendations.add(r) for r in valid]

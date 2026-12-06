@@ -288,6 +288,39 @@ def test_accepting_a_move_of_a_shift_keeps_its_length_and_makes_it_an_exception_
 TUESDAY, WEDNESDAY = date(2026, 11, 17), date(2026, 11, 18)
 
 
+def test_one_request_can_cover_the_following_weeks_each_with_its_own_agent_call():
+    world = World([move_shift(1, time(10, 0))], [remove_event(2)])  # week 2: skip the optional practical
+    created = world.service.request_recommendations(1, WEEK, True, weeks=2)
+
+    assert [r.week_start for r in created] == [WEEK, date(2026, 11, 23)]
+    assert [req.week_start for req in world.recommender.requests] == [WEEK, date(2026, 11, 23)]
+
+
+def test_when_the_agent_only_repeats_a_rejected_proposal_it_is_asked_once_more():
+    world = World([move_shift(1, time(10, 0))], [move_shift(1, time(10, 0))], [remove_event(2)])
+    [first] = request(world)
+    world.service.reject(1, first.id, "Šio laiko nenoriu.", consent=False)
+
+    [new] = request(world)  # the agent repeats the rejected move, then answers again after being told
+
+    assert (new.recommendation_type, new.study_event_id) == (REMOVE, 2) and len(world.recommender.requests) == 3
+    told = world.recommender.requests[2].rejected  # the dropped repeat is sent as a rejected proposal
+    assert len(told) == 2 and "DIFFERENT" in told[1].notes
+
+
+def test_a_week_with_nothing_to_propose_is_skipped_when_another_week_gave_proposals():
+    world = World([move_shift(1, time(10, 0))], [])  # the second week: the agent has nothing
+    created = world.service.request_recommendations(1, WEEK, True, weeks=2)
+    assert [r.week_start for r in created] == [WEEK]
+
+
+def test_when_no_week_gives_proposals_the_error_is_reported():
+    world = World([])
+    with pytest.raises(RecommendationError) as exc:
+        world.service.request_recommendations(1, WEEK, True, weeks=2)
+    assert exc.value.code == RecommendationError.NOTHING_TO_SUGGEST
+
+
 def move_shift_to(shift_id, day, start):
     return ProposedChange(MOVE, None, shift_id, start, new_date=day)
 
