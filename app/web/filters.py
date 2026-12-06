@@ -4,6 +4,7 @@ from app.application.recommendation_service import RecommendationItem
 from app.application.week_view_service import ConflictDetail
 from app.domain.entities import RecommendationType, RecommendationStatus, StudyEventType, WeekPattern
 from app.domain.free_time import FreeTimeBlock, from_minutes, to_minutes
+from app.domain.weekday import Weekday
 
 _EVENT_TYPE_LABELS = {
     StudyEventType.LECTURE: "paskaita",
@@ -103,7 +104,10 @@ def recommendation_title(item: RecommendationItem) -> str:
     if item.recommendation.recommendation_type == RecommendationType.SWITCH_GROUP:
         return "Pakeisti pogrupį"
     if item.recommendation.work_shift_id is not None:
-        return "Išimti darbo pamainą" if remove else "Perkelti darbo pamainą"  # a removal can only be an old proposal
+        if remove:
+            return "Išimti darbo pamainą"  # a removal can only be an old proposal
+        other_day = item.recommendation.new_date not in (None, item.shift.work_date if item.shift else None)
+        return "Perkelti darbo pamainą į kitą dieną" if other_day else "Perkelti darbo pamainą"
     if remove:
         return "Praleisti neprivalomą paskaitą"
     return "Perkelti paskaitą"
@@ -140,7 +144,16 @@ def recommendation_new_interval(item: RecommendationItem) -> str | None:
     if record is None or start is None:
         return None
     length = to_minutes(record.end_time) - to_minutes(record.start_time)
-    return "{}–{}".format(_hhmm(start), _hhmm(from_minutes(to_minutes(start) + length)))
+    interval = "{}–{}".format(_hhmm(start), _hhmm(from_minutes(to_minutes(start) + length)))
+    new_date = item.recommendation.new_date
+    if new_date is not None and item.shift is not None and new_date != item.shift.work_date:
+        return "{} {} {}".format(Weekday.of_date(new_date).label.lower(), new_date.isoformat(), interval)
+    return interval
+
+
+def weekday_label(day) -> str:
+    """The weekday of a date as shown to the user, e.g. "Ketvirtadienis 2026-12-03"."""
+    return "{} {}".format(Weekday.of_date(day).label, day.isoformat())
 
 
 def blocks_text(blocks: list[FreeTimeBlock]) -> str:

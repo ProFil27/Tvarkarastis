@@ -225,6 +225,7 @@ CREATE TABLE recommendations (
     work_shift_id INTEGER REFERENCES work_shifts(id) ON DELETE CASCADE,
     switch_to_event_id INTEGER REFERENCES study_events(id) ON DELETE CASCADE,
     new_start_time TIME,
+    new_date DATE,  -- only for MOVE of a work shift to another day of the week; NULL = same day
     free_time_change INTEGER NOT NULL DEFAULT 0,
     conflict_change INTEGER NOT NULL DEFAULT 0,
     status recommendation_status NOT NULL DEFAULT 'PASIULYTA',

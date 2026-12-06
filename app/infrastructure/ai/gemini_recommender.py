@@ -5,7 +5,7 @@ The agent only proposes. Its answer is checked here for structure and again by t
 """
 
 import json
-from datetime import time
+from datetime import date, time, timedelta
 
 from app.application.errors import RecommendationFailed
 from app.application.ports import ProposedChange, RecommendationRequest, RecommendationResult
@@ -23,9 +23,10 @@ free time blocks ("day_start"-"day_end" gaps of at least
 "min_free_minutes"). "alternatives" are classes of other subgroups of the same subject that the student does not
 attend now.
 Propose at most %d changes that increase the total free time or remove conflicts. Allowed changes, and ONLY these:
-  - "MOVE" of a WORK SHIFT: change its start time slightly (at most %d minutes earlier or later, same day, same
-    length). It must stay between day_start and day_end and must not overlap anything new. Work shifts are NEVER
-    removed, shortened or cancelled.
+  - "MOVE" of a WORK SHIFT, same length, inside day_start-day_end, without overlapping anything new, in one of two ways:
+      a) the same day: change its start time slightly (at most %d minutes earlier or later), or
+      b) ANOTHER DAY of the same week: set "new_date" to that day and "new_start" to the new start time.
+    Work shifts are NEVER removed, shortened or cancelled.
   - "REMOVE" of a CLASS (the student skips it): only a study event with "mandatory": false. Never a mandatory class.
   - "SWITCH_GROUP": attend a class of another subgroup instead of the current one: "study_event_id" is the class
     the student attends now (subgroup other than 0), "switch_to_event_id" is an entry of "alternatives" with the
@@ -37,9 +38,14 @@ HARD RULES (a proposal that breaks one is discarded by the system):
      of that day afterwards, not only the one it overlapped before. Never trade one conflict for another.
   2. Check every class of that day (all entries of "study_events" with the same "day_of_week" as the shift's "date")
      against the new interval start-end before you propose it.
-  3. Each work shift has "allowed_new_starts": the ranges of "new_start" values that cause no overlap, are within the
-     allowed move distance and keep the shift inside day_start-day_end. For a MOVE, "new_start" MUST lie inside one of
-     these ranges. If a shift has no ranges, do not propose to move it.
+  3. Each work shift has "allowed_new_starts": the ranges of "new_start" values on its own day that cause no overlap,
+     are within the allowed move distance and keep the shift inside day_start-day_end. It also has
+     "allowed_other_days": for every other day of the week the ranges of "new_start" values that cause no overlap.
+     For a MOVE on the same day, "new_start" MUST lie inside "allowed_new_starts"; for a MOVE to another day,
+     "new_date" and "new_start" MUST come from "allowed_other_days". Without "new_date" the shift stays on its day.
+  3b. If a shift cannot be moved on its own day without leaving a conflict (empty "allowed_new_starts"), propose
+     moving it to another day from "allowed_other_days". Prefer the day with the least load and a start time close
+     to the original one. Never propose a day that is not listed.
   4. Prefer a proposal that removes a conflict AND does not reduce the free time. Never propose a change that makes
      the total free time smaller unless it removes a conflict completely.
   5. Never propose two changes for the same shift or class in one answer; they are alternatives, so make them
@@ -51,7 +57,8 @@ hours of the rejected proposal; choose a clearly different time, a different kin
 Return ONLY a JSON array (no extra text) whose elements are:
   {"type": "MOVE" | "REMOVE" | "SWITCH_GROUP", "study_event_id": <int or null>, "work_shift_id": <int or null>,
    "switch_to_event_id": <int, SWITCH_GROUP only, otherwise null>,
-   "new_start": "HH:MM" (MOVE only, otherwise null), "free_time_change_min": <int>, "reason": "<one short sentence>"}
+   "new_start": "HH:MM" (MOVE only, otherwise null), "new_date": "YYYY-MM-DD" (MOVE of a shift to another day only,
+   otherwise null), "free_time_change_min": <int>, "reason": "<one short sentence>"}
 MOVE has work_shift_id set and study_event_id null; REMOVE has study_event_id set and work_shift_id null;
 SWITCH_GROUP has study_event_id and switch_to_event_id set and work_shift_id null.
 If nothing useful can be done, return [].
@@ -104,6 +111,7 @@ def _serialize(request: RecommendationRequest) -> str:
             "workplace": shift.workplace_name,
             "date": shift.work_date.isoformat(),
             "allowed_new_starts": _allowed_starts(shift, request),
+            "allowed_other_days": _allowed_other_days(shift, request),
         }
 
     def rejected(item) -> dict:
@@ -145,20 +153,38 @@ _STEP_MINUTES = 5
 def _allowed_starts(shift: WorkShift, request: RecommendationRequest) -> list[str]:
     """Ranges "HH:MM-HH:MM" of start times to which `shift` can be moved without overlapping any class or other shift
     that day (same rules as the checks of the application); computed here so the model does not have to guess."""
-    length = to_minutes(shift.end_time) - to_minutes(shift.start_time)
     current = to_minutes(shift.start_time)
+    return _start_ranges(shift, request, shift.work_date, current - MAX_SHIFT_MOVE_MINUTES,
+                         current + MAX_SHIFT_MOVE_MINUTES, skip=current)
+
+
+def _allowed_other_days(shift: WorkShift, request: RecommendationRequest) -> dict[str, list[str]]:
+    """The same for every other day of the week: date -> ranges of start times; days with no room are left out."""
+    found = {}
+    for offset in range(7):
+        day = request.week_start + timedelta(days=offset)
+        if day != shift.work_date:
+            ranges = _start_ranges(shift, request, day, 0, 24 * 60)
+            if ranges:
+                found[day.isoformat()] = ranges
+    return found
+
+
+def _start_ranges(
+    shift: WorkShift, request: RecommendationRequest, day: date, first: int, last: int, skip: int | None = None
+) -> list[str]:
+    length = to_minutes(shift.end_time) - to_minutes(shift.start_time)
     busy = [
-        (to_minutes(e.start_time), to_minutes(e.end_time))
-        for e in request.events if e.weekday.index == shift.work_date.weekday()
+        (to_minutes(e.start_time), to_minutes(e.end_time)) for e in request.events if e.weekday.index == day.weekday()
     ] + [
         (to_minutes(o.start_time), to_minutes(o.end_time))
-        for o in request.shifts if o.id != shift.id and o.work_date == shift.work_date
+        for o in request.shifts if o.id != shift.id and o.work_date == day
     ]
-    lowest = max(current - MAX_SHIFT_MOVE_MINUTES, to_minutes(request.config.day_start))
-    highest = min(current + MAX_SHIFT_MOVE_MINUTES, to_minutes(request.config.day_end) - length)
+    lowest = max(first, to_minutes(request.config.day_start))
+    highest = min(last, to_minutes(request.config.day_end) - length)
     ranges: list[list[int]] = []
     for start in range(lowest, highest + 1):
-        if start == current or any(start < b_end and b_start < start + length for b_start, b_end in busy):
+        if start == skip or any(start < b_end and b_start < start + length for b_start, b_end in busy):
             continue
         if ranges and start - ranges[-1][1] == 1:
             ranges[-1][1] = start
@@ -203,13 +229,24 @@ def parse_proposals(
             switch_to = None
 
         new_start = _parse_start(item.get("new_start")) if kind == RecommendationType.MOVE else None
+        new_date = _parse_date(item.get("new_date")) if kind == RecommendationType.MOVE and shift_id is not None else None
         change = item.get("free_time_change_min", 0)
         if isinstance(change, bool) or not isinstance(change, int):
             raise ValueError("'free_time_change_min' must be an integer.")
         reason = item.get("reason")
         reason = reason.strip()[:500] if isinstance(reason, str) else None
-        proposals.append(ProposedChange(kind, event_id, shift_id, new_start, change, reason, switch_to))
+        proposals.append(ProposedChange(kind, event_id, shift_id, new_start, change, reason, switch_to, new_date))
     return proposals
+
+
+def _parse_date(value) -> date | None:
+    """The optional "new_date" (YYYY-MM-DD) of a shift moved to another day; null or missing = the same day."""
+    if value is None:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except (TypeError, ValueError):
+        raise ValueError("'new_date' must be YYYY-MM-DD or null.")
 
 
 def _parse_start(value) -> time:

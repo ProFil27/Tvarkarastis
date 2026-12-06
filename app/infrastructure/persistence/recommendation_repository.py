@@ -4,7 +4,7 @@ from app.domain.entities import Recommendation, RecommendationStatus, Recommenda
 from app.infrastructure.database import Database
 
 _COLUMNS = """id, user_id, week_start, recommendation_type, study_event_id, work_shift_id, new_start_time,
-              free_time_change, conflict_change, status, notes, explanation, created_at, switch_to_event_id"""
+              free_time_change, conflict_change, status, notes, explanation, created_at, switch_to_event_id, new_date"""
 
 
 def _to_recommendation(row: dict) -> Recommendation:
@@ -23,6 +23,7 @@ def _to_recommendation(row: dict) -> Recommendation:
         explanation=row["explanation"],
         created_at=row["created_at"],
         switch_to_event_id=row["switch_to_event_id"],
+        new_date=row["new_date"],
     )
 
 
@@ -36,8 +37,8 @@ class PostgresRecommendationRepository:
                 f"""
                 INSERT INTO recommendations
                     (user_id, week_start, recommendation_type, study_event_id, work_shift_id, new_start_time,
-                     free_time_change, conflict_change, status, notes, explanation, switch_to_event_id)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                     free_time_change, conflict_change, status, notes, explanation, switch_to_event_id, new_date)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 RETURNING {_COLUMNS}
                 """,
                 (
@@ -53,6 +54,7 @@ class PostgresRecommendationRepository:
                     recommendation.notes,
                     recommendation.explanation,
                     recommendation.switch_to_event_id,
+                    recommendation.new_date,
                 ),
             )
             return _to_recommendation(cur.fetchone())

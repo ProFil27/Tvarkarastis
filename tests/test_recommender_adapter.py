@@ -136,3 +136,25 @@ def test_each_shift_lists_the_start_times_that_cause_no_overlap():
     data = json.loads(stub.prompts[0].split("Data:")[1])
     # class 09:00-10:30; the 4 h shift may start at most 120 min from 10:00 and must not touch the class
     assert data["work_shifts"][0]["allowed_new_starts"] == ["10:30-12:00"]
+
+
+def test_each_shift_lists_the_other_days_of_the_week_it_fits_into():
+    stub = StubClient([])
+    ScheduleRecommendationAgent(stub).recommend(make_request())
+    data = json.loads(stub.prompts[0].split("Data:")[1])
+    other = data["work_shifts"][0]["allowed_other_days"]
+    assert MONDAY.isoformat() not in other  # its own day is not an "other day"
+    assert other["2026-12-08"] == ["08:00-18:00"]  # a free Tuesday: a 4 h shift may start 08:00-18:00
+    assert len(other) == 6
+
+
+def test_a_move_to_another_day_carries_its_date_and_a_bad_date_is_refused():
+    [ok] = parse_proposals([{"type": "MOVE", "study_event_id": None, "work_shift_id": 2, "new_start": "12:00",
+                             "new_date": "2026-12-08", "free_time_change_min": 0, "reason": "x"}], {1}, {2})
+    assert ok.new_date == date(2026, 12, 8)
+    [same_day] = parse_proposals([{"type": "MOVE", "study_event_id": None, "work_shift_id": 2, "new_start": "12:00",
+                                   "free_time_change_min": 0, "reason": "x"}], {1}, {2})
+    assert same_day.new_date is None
+    with pytest.raises(ValueError):
+        parse_proposals([{"type": "MOVE", "study_event_id": None, "work_shift_id": 2, "new_start": "12:00",
+                          "new_date": "rytoj", "free_time_change_min": 0}], {1}, {2})

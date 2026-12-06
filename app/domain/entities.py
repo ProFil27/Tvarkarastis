@@ -288,3 +288,4 @@ class Recommendation:
     explanation: str | None = None  # AI's short reason
     created_at: datetime | None = None
     switch_to_event_id: int | None = None  # only for SWITCH_GROUP: the same class in another subgroup
+    new_date: date | None = None  # only for MOVE of a work shift: the new day (None = the shift stays on its day)

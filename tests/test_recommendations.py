@@ -285,6 +285,45 @@ def test_accepting_a_move_of_a_shift_keeps_its_length_and_makes_it_an_exception_
     assert world.changes == [1]
 
 
+TUESDAY, WEDNESDAY = date(2026, 11, 17), date(2026, 11, 18)
+
+
+def move_shift_to(shift_id, day, start):
+    return ProposedChange(MOVE, None, shift_id, start, new_date=day)
+
+
+def test_a_shift_that_cannot_be_moved_on_its_day_is_moved_to_another_day_and_accepted():
+    world = World([move_shift_to(1, TUESDAY, time(12, 0))])  # Monday 09:00-13:00 -> Tuesday 12:00-16:00
+    [created] = request(world)
+    assert created.new_date == TUESDAY and created.conflict_change == -1  # the conflict with the lecture is gone
+
+    world.service.accept(1, created.id)
+
+    moved = world.shift_on(TUESDAY)
+    assert moved.id == 1 and (moved.start_time, moved.end_time) == (time(12, 0), time(16, 0))
+    assert not any(s.work_date == WEEK for s in world.shifts.list_for_user(1))
+    assert world.changes == [1]
+
+
+@pytest.mark.parametrize("day, start", [
+    (WEDNESDAY, time(15, 0)),            # overlaps the other shift of that day
+    (date(2026, 11, 25), time(9, 0)),    # another week
+    (TUESDAY, time(10, 0)),              # overlaps the Tuesday class of that day
+    (TUESDAY, time(20, 0)),              # ends after DAY_END
+])
+def test_a_move_to_another_day_that_overlaps_something_or_leaves_the_week_is_refused(day, start):
+    world = World([move_shift_to(1, day, start)])
+    with pytest.raises(RecommendationError) as exc:
+        request(world)
+    assert exc.value.code == RecommendationError.NOTHING_TO_SUGGEST
+
+
+def test_a_lecture_can_never_change_its_day():
+    world = World([ProposedChange(MOVE, 2, None, time(11, 0), new_date=WEDNESDAY)])
+    with pytest.raises(RecommendationError):
+        request(world)
+
+
 def test_accepting_a_move_of_a_lecture_changes_only_its_time():
     world = World([move_event(2, time(11, 0))])
     world.shifts.add(1, "Kita darbovietė", date(2026, 11, 17), time(12, 30), time(14, 0))  # Tuesday

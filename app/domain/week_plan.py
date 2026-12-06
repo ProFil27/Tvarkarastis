@@ -91,7 +91,12 @@ class WeekPlan:
                 length = to_minutes(shift.end_time) - to_minutes(shift.start_time)
                 start = to_minutes(recommendation.new_start_time)
                 shifts.append(
-                    replace(shift, start_time=recommendation.new_start_time, end_time=from_minutes(start + length))
+                    replace(
+                        shift,
+                        work_date=recommendation.new_date or shift.work_date,
+                        start_time=recommendation.new_start_time,
+                        end_time=from_minutes(start + length),
+                    )
                     if start + length < 24 * 60
                     else shift
                 )

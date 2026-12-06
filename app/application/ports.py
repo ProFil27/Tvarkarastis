@@ -62,6 +62,7 @@ class ProposedChange:
     free_time_change: int = 0  # what the agent claims; the system recomputes it
     explanation: str | None = None
     switch_to_event_id: int | None = None  # SWITCH_GROUP: the class of another subgroup to attend instead
+    new_date: date | None = None  # MOVE of a work shift to another day of the week (None = same day)
 
 
 @dataclass(frozen=True)

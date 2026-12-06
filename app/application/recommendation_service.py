@@ -6,7 +6,7 @@ and work shift services, so conflicts are searched again and the calendar is upd
 """
 
 import logging
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 
 from app.application.errors import RecommendationError, RecommendationFailed, ValidationFailed
@@ -66,6 +66,9 @@ class DayComparison:
     event_after: StudyEvent | None = None
     shift_before: WorkShift | None = None
     shift_after: WorkShift | None = None
+    new_day: date | None = None  # a shift moved to another day: that day (free time blocks below)
+    new_day_blocks_before: list[FreeTimeBlock] = field(default_factory=list)
+    new_day_blocks_after: list[FreeTimeBlock] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -183,7 +186,7 @@ class RecommendationService:
             candidate = Recommendation(
                 None, user_id, week_start, proposal.recommendation_type, proposal.study_event_id,
                 proposal.work_shift_id, proposal.new_start_time, 0, 0, explanation=proposal.explanation,
-                switch_to_event_id=proposal.switch_to_event_id,
+                switch_to_event_id=proposal.switch_to_event_id, new_date=proposal.new_date,
             )
             effect = self._effect(plan, candidate)
             if effect is None or _key(candidate) in seen:
@@ -214,15 +217,20 @@ class RecommendationService:
                 return None  # a work shift is never removed; only a class that is not mandatory can be skipped
         else:
             target = event or shift
+            new_date = recommendation.new_date
+            if new_date is not None and (shift is None or not plan.week_start <= new_date <= plan.week_start
+                                         + timedelta(days=6)):
+                return None  # only a work shift may change its day, and only to another day of the same week
+            other_day = new_date is not None and new_date != shift.work_date
             start = to_minutes(recommendation.new_start_time)
             end = start + to_minutes(target.end_time) - to_minutes(target.start_time)
-            if start == to_minutes(target.start_time):
+            if start == to_minutes(target.start_time) and not other_day:
                 return None
-            if shift is not None and abs(start - to_minutes(target.start_time)) > MAX_SHIFT_MOVE_MINUTES:
-                return None  # a work shift may only be changed slightly
+            if shift is not None and not other_day and abs(start - to_minutes(target.start_time)) > MAX_SHIFT_MOVE_MINUTES:
+                return None  # on its own day a work shift may only be changed slightly
             if start < to_minutes(self._config.day_start) or end > to_minutes(self._config.day_end):
                 return None
-            if _collides(plan, event, shift, start, end):
+            if _collides(plan, event, shift, start, end, new_date if other_day else None):
                 return None
 
         after = plan.with_change(recommendation)
@@ -280,6 +288,7 @@ class RecommendationService:
         day = recommendation.week_start + timedelta(
             days=item.event.weekday.index if item.event else (item.shift.work_date - recommendation.week_start).days
         )
+        new_day = recommendation.new_date if recommendation.new_date != day else None
         event_after = item.switch_to or next((e for e in after.events if item.event and e.id == item.event.id), None)
         shift_after = next((s for s in after.shifts if item.shift and s.id == item.shift.id), None)
         return ComparisonView(
@@ -290,6 +299,9 @@ class RecommendationService:
                 [b for b in plan.free_blocks(self._config) if b.day == day],
                 [b for b in after.free_blocks(self._config) if b.day == day],
                 item.event, event_after, item.shift, shift_after,
+                new_day,
+                [b for b in plan.free_blocks(self._config) if b.day == new_day] if new_day else [],
+                [b for b in after.free_blocks(self._config) if b.day == new_day] if new_day else [],
             ),
         )
 
@@ -333,7 +345,7 @@ class RecommendationService:
         else:
             new = next(s for s in plan.with_change(recommendation).shifts if s.id == shift.id)
             done = self._work_shifts.update_shift(
-                user_id, shift.id, shift.workplace_name, shift.work_date.isoformat(),
+                user_id, shift.id, shift.workplace_name, new.work_date.isoformat(),
                 format_time(new.start_time), format_time(new.end_time),
             ) is not None
         if not done:
@@ -372,15 +384,24 @@ def _key(recommendation: Recommendation) -> tuple:
         recommendation.work_shift_id,
         recommendation.new_start_time if recommendation.recommendation_type == RecommendationType.MOVE else None,
         recommendation.switch_to_event_id,
+        recommendation.new_date,
     )
 
 
-def _collides(plan: WeekPlan, event: StudyEvent | None, shift: WorkShift | None, start: int, end: int) -> bool:
-    """Whether the moved record would overlap another study event or work shift of the same kind on its day."""
+def _collides(
+    plan: WeekPlan, event: StudyEvent | None, shift: WorkShift | None, start: int, end: int,
+    new_date: date | None = None,
+) -> bool:
+    """Whether the moved record would overlap another study event or work shift of the same kind on its day.
+
+    `new_date` is the other day a work shift is moved to (None = it stays on its day). A shift moved to another day
+    must not overlap a class of that day either; a shift that stays is checked against the other shifts only, as
+    before (its conflicts with classes are counted by the plan)."""
     if event is not None:
         others = [(o.start_time, o.end_time) for o in plan.events if o.weekday == event.weekday and o.id != event.id]
     else:
-        others = [
-            (o.start_time, o.end_time) for o in plan.shifts if o.work_date == shift.work_date and o.id != shift.id
-        ]
+        day = new_date or shift.work_date
+        others = [(o.start_time, o.end_time) for o in plan.shifts if o.work_date == day and o.id != shift.id]
+        if new_date is not None:
+            others += [(o.start_time, o.end_time) for o in plan.events if o.weekday.index == day.weekday()]
     return any(start < to_minutes(o_end) and to_minutes(o_start) < end for o_start, o_end in others)

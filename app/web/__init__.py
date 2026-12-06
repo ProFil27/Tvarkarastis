@@ -35,6 +35,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         recommendation_target=filters.recommendation_target,
         recommendation_new_interval=filters.recommendation_new_interval,
         blocks_text=filters.blocks_text,
+        weekday_label=filters.weekday_label,
     )
 
     from app.web.account.routes import account_bp
